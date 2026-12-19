@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Lernplan">
+<meta name="theme-color" content="#0b0b0d" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#fbfbfa" media="(prefers-color-scheme: light)">
+<link rel="manifest" href="lernplan-manifest.json">
+<link rel="apple-touch-icon" href="lern-icon-180.png">
+<title>Lernplan</title>
+<style>
+:root{
+  --bg:#fbfbfa; --surface:#ffffff; --surface-2:#f3f2ef; --line:rgba(0,0,0,.09);
+  --line-2:rgba(0,0,0,.16); --text:#1b1b19; --text-2:#6b6a66; --text-3:#9a988f;
+  --shadow:0 1px 2px rgba(0,0,0,.04),0 4px 14px rgba(0,0,0,.05);
+  --ok:#1d9e75; --warn:#ba7517; --cell:#ece9e2;
+  --safe-t:env(safe-area-inset-top); --safe-b:env(safe-area-inset-bottom);
+}
+@media (prefers-color-scheme:dark){
+  :root{
+    --bg:#0b0b0d; --surface:#161618; --surface-2:#1f1f22; --line:rgba(255,255,255,.10);
+    --line-2:rgba(255,255,255,.18); --text:#f0efec; --text-2:#a3a29c; --text-3:#6e6d68;
+    --shadow:0 1px 2px rgba(0,0,0,.3),0 4px 14px rgba(0,0,0,.4);
+    --ok:#5dcaa5; --warn:#ef9f27; --cell:#24242a;
+  }
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0;height:100%}
+body{
+  font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Roboto",system-ui,sans-serif;
+  background:var(--bg);color:var(--text);overscroll-behavior:none;
+  -webkit-font-smoothing:antialiased;line-height:1.4
+}
+.app{display:flex;flex-direction:column;min-height:100dvh}
+header{padding:calc(var(--safe-t) + 14px) 18px 10px;background:var(--bg);border-bottom:.5px solid var(--line);position:sticky;top:0;z-index:20}
+.h-title{font-size:22px;font-weight:600;letter-spacing:-.02em;display:flex;align-items:center;gap:8px}
+.h-sub{font-size:13px;color:var(--text-2);margin-top:2px}
+.content{flex:1;padding:16px 18px calc(var(--safe-b) + 96px)}
+
+/* Progress ring / bar */
+.board-head{background:var(--surface);border:.5px solid var(--line);border-radius:18px;padding:16px 18px;box-shadow:var(--shadow);margin-bottom:16px}
+.pb-top{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:10px}
+.pb-top .big{font-size:26px;font-weight:600;letter-spacing:-.02em}
+.pb-top .big small{font-size:15px;color:var(--text-2);font-weight:400}
+.streak{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:600;background:var(--surface-2);padding:5px 11px;border-radius:20px}
+.track{height:10px;background:var(--cell);border-radius:6px;overflow:hidden}
+.track>div{height:100%;background:var(--ok);border-radius:6px;transition:width .5s cubic-bezier(.3,.9,.3,1);width:0}
+.pb-note{font-size:12px;color:var(--text-2);margin-top:9px}
+
+/* Sudoku-style week board */
+.board{display:grid;grid-template-columns:34px repeat(var(--cols,5),1fr);gap:5px;margin-bottom:6px}
+.bh{font-size:11px;font-weight:600;color:var(--text-2);text-align:center;padding:4px 0;display:flex;flex-direction:column;align-items:center;gap:1px}
+.bh.today{color:var(--ok)}
+.bh small{font-weight:400;color:var(--text-3);font-size:10px}
+.rowlbl{font-size:10px;color:var(--text-3);display:flex;align-items:center;justify-content:flex-end;padding-right:3px;font-variant-numeric:tabular-nums}
+.cell{aspect-ratio:1;max-height:88px;border-radius:9px;background:var(--cell);position:relative;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:transform .14s,background .3s;overflow:hidden;border:1px solid transparent}
+.cell:active{transform:scale(.9)}
+.cell.filled{color:#fff}
+.cell.blocked{background:repeating-linear-gradient(45deg,var(--cell),var(--cell) 4px,transparent 4px,transparent 8px);cursor:default}
+.cell.done::after{content:"✓";font-size:15px;font-weight:700}
+.cell .dot{width:7px;height:7px;border-radius:50%}
+.cell.pop{animation:pop .45s cubic-bezier(.3,1.4,.4,1)}
+@keyframes pop{0%{transform:scale(.6)}55%{transform:scale(1.18)}100%{transform:scale(1)}}
+.legend{display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 4px;font-size:11px;color:var(--text-2)}
+.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend i{width:11px;height:11px;border-radius:3px;display:inline-block}
+
+/* Session list under board */
+.today-head{font-size:15px;font-weight:600;margin:18px 0 8px}
+.sess{display:flex;gap:11px;align-items:center;background:var(--surface);border:.5px solid var(--line);border-radius:14px;padding:11px 13px;margin-bottom:8px;box-shadow:var(--shadow)}
+.sess .bar{width:4px;align-self:stretch;border-radius:3px;flex-shrink:0}
+.sess .body{flex:1;min-width:0}
+.sess .ti{font-size:14px;font-weight:600}
+.sess .meta{font-size:12px;color:var(--text-2);margin-top:1px}
+.sess .meta b{color:var(--warn);font-weight:600}
+.check{width:30px;height:30px;border-radius:50%;border:2px solid var(--line-2);display:flex;align-items:center;justify-content:center;cursor:pointer;flex-shrink:0;font-size:15px;color:transparent;transition:.18s}
+.check.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.check:active{transform:scale(.85)}
+
+/* Tabs bottom */
+.tabbar{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:.5px solid var(--line);display:flex;padding:8px 10px calc(var(--safe-b) + 8px);z-index:30}
+.tabbar button{flex:1;border:none;background:transparent;color:var(--text-3);font-size:11px;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:3px;cursor:pointer;font-family:inherit;padding:4px}
+.tabbar button .ic{font-size:20px;line-height:1}
+.tabbar button.on{color:var(--text)}
+
+/* Cards generic */
+.card{background:var(--surface);border:.5px solid var(--line);border-radius:16px;padding:15px 16px;margin-bottom:12px;box-shadow:var(--shadow)}
+.card .ti{font-size:15px;font-weight:600;display:flex;align-items:center;gap:9px}
+.card .sub{font-size:12px;color:var(--text-2);margin-top:2px}
+.mod-dot{width:12px;height:12px;border-radius:4px;flex-shrink:0}
+.mod-actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.pill{font-size:12px;font-weight:600;padding:7px 13px;border-radius:10px;border:.5px solid var(--line-2);background:var(--bg);color:var(--text);cursor:pointer;font-family:inherit;display:inline-flex;align-items:center;gap:5px}
+.pill:active{transform:scale(.96)}
+.pill.accent{background:var(--text);color:var(--bg);border-color:var(--text)}
+.files{margin-top:12px;border-top:.5px solid var(--line);padding-top:10px}
+.file-row{display:flex;align-items:center;gap:9px;padding:7px 0;font-size:13px}
+.file-row .fc{width:22px;height:22px;border-radius:6px;border:2px solid var(--line-2);display:flex;align-items:center;justify-content:center;font-size:12px;color:transparent;cursor:pointer;flex-shrink:0;transition:.16s}
+.file-row .fc.on{background:var(--ok);border-color:var(--ok);color:#fff}
+.file-row.on span{text-decoration:line-through;color:var(--text-3)}
+.file-row .fname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.file-row .fdel{color:var(--text-3);cursor:pointer;font-size:16px;padding:2px 4px}
+.addfile{display:flex;gap:7px;margin-top:8px}
+.addfile input{flex:1;border:.5px solid var(--line-2);background:var(--bg);color:var(--text);border-radius:9px;padding:8px 10px;font-size:14px;font-family:inherit;outline:none}
+
+.empty{text-align:center;padding:60px 26px;color:var(--text-2)}
+.empty .big{font-size:40px;opacity:.4;margin-bottom:10px}
+.empty p{margin:4px 0;font-size:14px}
+
+/* Sheet */
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.42);opacity:0;pointer-events:none;transition:.25s;z-index:40;backdrop-filter:blur(2px)}
+.scrim.show{opacity:1;pointer-events:auto}
+.sheet{position:fixed;left:0;right:0;bottom:0;background:var(--surface);z-index:50;border-radius:22px 22px 0 0;transform:translateY(100%);transition:transform .3s cubic-bezier(.32,.72,0,1);max-height:92dvh;display:flex;flex-direction:column;padding-bottom:var(--safe-b)}
+.sheet.show{transform:translateY(0)}
+.grab{width:38px;height:5px;background:var(--line-2);border-radius:3px;margin:9px auto 2px}
+.sheet-head{display:flex;align-items:center;justify-content:space-between;padding:6px 18px 12px;border-bottom:.5px solid var(--line)}
+.sheet-head .st{font-size:17px;font-weight:600}
+.sheet-head button{border:none;background:transparent;color:#3a86d8;font-size:15px;font-weight:600;cursor:pointer;font-family:inherit;padding:4px}
+.sheet-body{overflow-y:auto;padding:15px 18px}
+.field{margin-bottom:15px}
+.field label{display:block;font-size:12px;font-weight:600;color:var(--text-2);margin-bottom:6px;text-transform:uppercase;letter-spacing:.03em}
+.field input,.field select,.field textarea{width:100%;border:.5px solid var(--line-2);background:var(--bg);color:var(--text);border-radius:11px;padding:11px 12px;font-size:16px;font-family:inherit;outline:none}
+.row2{display:flex;gap:10px}.row2>div{flex:1}
+.colors{display:flex;gap:9px;flex-wrap:wrap}
+.sw{width:34px;height:34px;border-radius:50%;border:2px solid transparent;cursor:pointer}
+.sw.on{border-color:var(--text);transform:scale(1.1)}
+.help{font-size:11px;color:var(--text-3);margin-top:6px;line-height:1.45}
+.btn-primary{width:100%;border:none;background:var(--text);color:var(--bg);font-size:16px;font-weight:600;padding:14px;border-radius:13px;cursor:pointer;font-family:inherit;margin-top:4px}
+.btn-primary:active{transform:scale(.98)}
+.seg{display:flex;background:var(--surface-2);border-radius:10px;padding:3px}
+.seg button{flex:1;border:none;background:transparent;color:var(--text-2);font-size:13px;font-weight:600;padding:8px;border-radius:8px;cursor:pointer;font-family:inherit}
+.seg button.on{background:var(--surface);color:var(--text);box-shadow:var(--shadow)}
+.stepper{display:flex;align-items:center;gap:0;border:.5px solid var(--line-2);border-radius:11px;overflow:hidden;width:fit-content}
+.stepper button{width:44px;height:42px;border:none;background:var(--bg);color:var(--text);font-size:20px;cursor:pointer}
+.stepper span{min-width:50px;text-align:center;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums}
+.menu-item{display:flex;align-items:center;gap:12px;padding:14px 2px;font-size:15px;border-bottom:.5px solid var(--line);cursor:pointer}
+.menu-item:last-child{border-bottom:none}.menu-item .mi{font-size:19px;width:24px;text-align:center}
+.menu-item small{display:block;color:var(--text-2);font-size:12px}
+.toast{position:fixed;left:50%;bottom:calc(var(--safe-b) + 110px);transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);padding:11px 18px;border-radius:12px;font-size:14px;font-weight:500;opacity:0;pointer-events:none;transition:.25s;z-index:60}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* Reward / mini sudoku */
+.reward{text-align:center;padding:10px 4px}
+.reward .emo{font-size:46px;margin-bottom:6px}
+.sudoku{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;max-width:260px;margin:16px auto}
+.sudoku input{aspect-ratio:1;border:.5px solid var(--line-2);border-radius:8px;background:var(--bg);color:var(--text);font-size:20px;font-weight:600;text-align:center;font-family:inherit;outline:none;padding:0}
+.sudoku input.fixed{background:var(--surface-2);color:var(--text-2)}
+.sudoku input.bad{border-color:#e24b4a;color:#e24b4a}
+.sudoku input:nth-child(4n+2),.sudoku input:nth-child(4n+3){}
+.chk-days{display:flex;gap:6px;flex-wrap:wrap}
+.chk-days button{flex:1;min-width:38px;border:.5px solid var(--line-2);background:var(--bg);color:var(--text-2);padding:9px 0;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;font-family:inherit}
+.chk-days button.on{background:var(--text);color:var(--bg);border-color:var(--text)}
+</style>
+</head>
+<body>
+<div id="lockScreen" style="position:fixed;inset:0;z-index:999;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:28px;text-align:center">
+  <div style="font-size:52px;margin-bottom:6px">🔒</div>
+  <div style="font-size:22px;font-weight:600;letter-spacing:-.02em">Lernplan</div>
+  <div style="font-size:14px;color:var(--text-2);margin:6px 0 24px">Bitte Passwort eingeben</div>
+  <input id="lockInput" type="password" inputmode="text" autocomplete="off" autocapitalize="off" spellcheck="false"
+    style="width:100%;max-width:300px;border:.5px solid var(--line-2);background:var(--surface);color:var(--text);border-radius:12px;padding:13px 14px;font-size:16px;font-family:inherit;outline:none;text-align:center">
+  <div id="lockErr" style="color:#e24b4a;font-size:13px;height:18px;margin-top:8px"></div>
+  <button id="lockBtn" style="width:100%;max-width:300px;border:none;background:var(--text);color:var(--bg);font-size:16px;font-weight:600;padding:13px;border-radius:12px;cursor:pointer;font-family:inherit;margin-top:6px">Entsperren</button>
+  <label style="display:flex;align-items:center;gap:7px;margin-top:18px;font-size:13px;color:var(--text-2)"><input type="checkbox" id="lockRemember" checked style="width:17px;height:17px"> auf diesem Gerät merken</label>
+</div>
+<div class="app">
+  <header>
+    <div class="h-title" id="hTitle">Heute</div>
+    <div class="h-sub" id="hSub"></div>
+  </header>
+  <div class="content" id="content"></div>
+</div>
+
+<nav class="tabbar">
+  <button data-tab="board" class="on"><span class="ic">▦</span>Board</button>
+  <button data-tab="modules"><span class="ic">◉</span>Module</button>
+  <button data-tab="plan"><span class="ic">↻</span>Planen</button>
+  <button data-tab="settings"><span class="ic">⚙</span>Mehr</button>
+</nav>
+
+<div class="scrim" id="scrim"></div>
+
+<!-- Module editor -->
+<div class="sheet" id="modSheet">
+  <div class="grab"></div>
+  <div class="sheet-head"><button id="modCancel">Abbrechen</button><div class="st" id="modTitle">Modul</div><button id="modSave">Sichern</button></div>
+  <div class="sheet-body">
+    <div class="field"><label>Fach / Modul</label><input id="mName" type="text" placeholder="z.B. Statistik" autocomplete="off"></div>
+    <div class="field"><label>Mit Kurs im Stundenplan verknüpfen</label><select id="mLink"><option value="">— kein Kurs (eigenständig) —</option></select><div class="help">Verknüpfte Module werden nach jeder Vorlesung automatisch zum Nachbereiten eingeplant.</div></div>
+    <div class="field"><label>Farbe</label><div class="colors" id="mColors"></div></div>
+    <div class="field"><label>Priorität</label><div class="seg" id="mPrio"><button data-v="1">Niedrig</button><button data-v="2" class="on">Normal</button><button data-v="3">Hoch (Prüfung nah)</button></div></div>
+    <div class="field"><label>OneDrive-Ordner (Link)</label><input id="mLinkUrl" type="url" placeholder="https://1drv.ms/..." autocomplete="off"><div class="help">In OneDrive den Modul-Ordner freigeben → Link kopieren → hier einfügen. Julia öffnet ihn per Tipp.</div></div>
+    <button class="btn-primary" id="modDelete" style="display:none;background:transparent;color:#e24b4a;border:.5px solid #e24b4a">Modul löschen</button>
+  </div>
+</div>
+
+<!-- Block/unavailable sheet -->
+<div class="sheet" id="blockSheet">
+  <div class="grab"></div>
+  <div class="sheet-head"><button id="blkCancel">Abbrechen</button><div class="st">Zeit blockieren</div><button id="blkSave">Sichern</button></div>
+  <div class="sheet-body">
+    <div class="field"><label>Was ist an diesem Feld?</label>
+      <div class="seg" id="blkType"><button data-v="study" class="on">Lernen</button><button data-v="block">Keine Zeit</button><button data-v="free">Frei lassen</button></div>
+    </div>
+    <div class="help" id="blkHelp" style="margin-top:0"></div>
+  </div>
+</div>
+
+<!-- Plan sheet (choose modules this week) -->
+<div class="sheet" id="planSheet">
+  <div class="grab"></div>
+  <div class="sheet-head"><button id="planCancel">Schließen</button><div class="st">Woche planen</div><button id="planDo">Planen</button></div>
+  <div class="sheet-body" id="planBody"></div>
+</div>
+
+<!-- Reward sheet -->
+<div class="sheet" id="rewardSheet">
+  <div class="grab"></div>
+  <div class="sheet-head"><span style="width:60px"></span><div class="st">Belohnung</div><button id="rewClose">Fertig</button></div>
+  <div class="sheet-body" id="rewardBody"></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ===================== Storage ===================== */
+const SP_KEY='stundenplan_v1';        // read courses from Stundenplan app
+const LP_KEY='lernplaner_v1';
+let L={modules:[],sessions:{},blocks:{},done:{},streak:{count:0,last:null,freezeUsedWeek:null},settings:{maxPerDay:3,sessionMin:30,skipped:{},rewardEvery:6,rewardProgress:0}};
+let SP={courses:[],settings:{semStart:null,visDays:[1,2,3,4,5]}};
+
+function loadSP(){try{const r=localStorage.getItem(SP_KEY);if(r)SP=JSON.parse(r);}catch(e){}
+  if(!SP.settings)SP.settings={visDays:[1,2,3,4,5],semStart:null};}
+function loadL(){try{const r=localStorage.getItem(LP_KEY);if(r)L=Object.assign(L,JSON.parse(r));}catch(e){}
+  L.settings=Object.assign({maxPerDay:3,sessionMin:30,skipped:{},rewardEvery:6,rewardProgress:0},L.settings||{});}
+function saveL(){localStorage.setItem(LP_KEY,JSON.stringify(L));}
+
+/* ===================== Date utils ===================== */
+const DAYS_LONG=['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
+const DAYS_SH=['Mo','Di','Mi','Do','Fr','Sa','So'];
+const MON=['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
+function mondayOf(d){const x=new Date(d);const day=(x.getDay()+6)%7;x.setDate(x.getDate()-day);x.setHours(0,0,0,0);return x;}
+function addDays(d,n){const x=new Date(d);x.setDate(x.getDate()+n);return x;}
+function iso(d){const x=new Date(d);x.setHours(12,0,0,0);return x.toISOString().slice(0,10);}
+function fmtDM(d){return d.getDate()+'. '+MON[d.getMonth()];}
+function weeksBetween(a,b){return Math.round((mondayOf(b)-mondayOf(a))/(7*864e5));}
+function sameDay(a,b){return iso(a)===iso(b);}
+
+/* course occurs on date? (mirror of Stundenplan logic) */
+function occursOn(c,date){
+  if((date.getDay()+6)%7!==c.dayIdx)return false;
+  const freq=Number(c.freq);
+  if(freq===0)return c.anchor&&sameDay(new Date(c.anchor+'T12:00'),date);
+  if(!c.anchor)return true;
+  const am=mondayOf(new Date(c.anchor+'T12:00')),dm=mondayOf(date);
+  if(dm<am)return false;
+  return weeksBetween(am,dm)%freq===0;
+}
+function coursesOn(date){return SP.courses.filter(c=>occursOn(c,date)).sort((a,b)=>a.start.localeCompare(b.start));}
+/* minutes of real course load on a day (skipped lectures still count as "was scheduled"? no: skipped frees the time) */
+function courseLoadMin(date){
+  let m=0;coursesOn(date).forEach(c=>{if(isSkipped(c,date))return;m+=diffMin(c.start,c.end);});return m;
+}
+function diffMin(a,b){const[h1,m1]=a.split(':').map(Number),[h2,m2]=b.split(':').map(Number);return(h2*60+m2)-(h1*60+m1);}
+function skipKey(c,date){return c.id+'@'+iso(date);}
+function isSkipped(c,date){return !!L.settings.skipped[skipKey(c,date)];}
+
+/* ===================== View state ===================== */
+let tab='board';
+let cursorWeek=mondayOf(new Date());
+let editModId=null, blockTarget=null;
+const COLORS=['#3a86d8','#1d9e75','#d85a30','#7f77dd','#d4537e','#ba7517','#0f6e56','#5f5e5a'];
+let pick={color:COLORS[0],prio:2};
+const $=s=>document.querySelector(s);
+const content=$('#content');
+
+/* ===================== Planning algorithm =====================
+Creates study sessions for the visible week. Core rules:
+ - Every lecture (course occurrence) in the week generates ONE "nachbereiten" session for its linked module.
+ - A skipped lecture still generates its session (content must be learned), slightly higher priority.
+ - Sessions are placed on the lecture day or the following days, but NEVER exceed maxPerDay study blocks per day.
+ - Heavy course days (lots of lecture minutes) get fewer study blocks (load balancing).
+ - Days/cells the user marked "block" are unavailable; "skip"-freed lecture time increases that day's capacity.
+ - Manual placement (moving a session) is respected and not overwritten.
+=============================================================== */
+function weekDates(){
+  const vis=SP.settings.visDays&&SP.settings.visDays.length?SP.settings.visDays:[1,2,3,4,5,6,7];
+  return vis.slice().sort((a,b)=>a-b).map(d=>addDays(cursorWeek,d-1));
+}
+function dayCapacity(date){
+  // base max minus heaviness: >4h courses -> 1 fewer block, >6h -> 2 fewer
+  let cap=L.settings.maxPerDay;
+  const load=courseLoadMin(date);
+  if(load>=360)cap-=2;else if(load>=240)cap-=1;
+  // blocked cells on this day reduce capacity
+  const dk=iso(date);
+  for(let i=0;i<L.settings.maxPerDay;i++){if(L.blocks[dk+'#'+i]==='block')cap--;}
+  return Math.max(0,cap);
+}
+function planWeek(selectedModIds){
+  const wk=weekKey();
+  // gather lecture-driven tasks for the week
+  const dates=[];for(let i=0;i<7;i++)dates.push(addDays(cursorWeek,i));
+  let tasks=[];
+  dates.forEach(date=>{
+    coursesOn(date).forEach(c=>{
+      const mod=L.modules.find(m=>m.linkId===c.id);
+      if(!mod)return;
+      if(selectedModIds&&!selectedModIds.includes(mod.id))return;
+      tasks.push({modId:mod.id,title:mod.name,color:mod.color,prio:mod.prio+(isSkipped(c,date)?1:0),
+        lectureDate:iso(date),skipped:isSkipped(c,date),courseId:c.id});
+    });
+  });
+  // also standalone modules (no link) selected -> prio-based generic sessions, 1 per week per prio level
+  L.modules.filter(m=>!m.linkId).forEach(m=>{
+    if(selectedModIds&&!selectedModIds.includes(m.id))return;
+    const n=m.prio; // low=1,norm=2,high=3 sessions
+    for(let k=0;k<n;k++)tasks.push({modId:m.id,title:m.name,color:m.color,prio:m.prio,lectureDate:null,skipped:false,courseId:null});
+  });
+  // sort: higher prio first, skipped first, earlier lecture first
+  tasks.sort((a,b)=>(b.prio-a.prio)||(b.skipped-a.skipped)||((a.lectureDate||'z').localeCompare(b.lectureDate||'z')));
+  // build capacity map for visible days
+  const vis=weekDates();
+  const slotCount={};vis.forEach(d=>slotCount[iso(d)]=0);
+  const newSessions={};
+  // keep manually-pinned sessions from before
+  Object.entries(L.sessions).forEach(([id,s])=>{if(s.week===wk&&s.pinned){newSessions[id]=s;slotCount[s.date]=(slotCount[s.date]||0)+1;}});
+  function placeTask(t){
+    // preferred day = lecture day, else earliest; then subsequent days up to +3
+    let order=[];
+    if(t.lectureDate){
+      const ld=new Date(t.lectureDate+'T12:00');
+      for(let off=0;off<=4;off++){const d=addDays(ld,off);if(vis.some(v=>sameDay(v,d)))order.push(iso(d));}
+    }
+    if(!order.length)order=vis.map(iso);
+    // choose the day in order with free capacity and lowest current fill
+    let best=null,bestFill=1e9;
+    order.forEach(dk=>{
+      const date=new Date(dk+'T12:00');const cap=dayCapacity(date);
+      if(slotCount[dk]<cap&&slotCount[dk]<bestFill){best=dk;bestFill=slotCount[dk];}
+    });
+    if(!best){ // overflow: find ANY visible day with capacity
+      vis.forEach(d=>{const dk=iso(d);if(slotCount[dk]<dayCapacity(d)&&slotCount[dk]<bestFill){best=dk;bestFill=slotCount[dk];}});
+    }
+    if(!best)return false;
+    const idx=slotCount[best];
+    const id='s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+    newSessions[id]={week:wk,date:best,slot:idx,modId:t.modId,title:t.title,color:t.color,
+      lectureDate:t.lectureDate,skipped:t.skipped,min:L.settings.sessionMin,pinned:false};
+    slotCount[best]++;return true;
+  }
+  let overflow=0;
+  tasks.forEach(t=>{if(!placeTask(t))overflow++;});
+  L.sessions=Object.assign({},Object.fromEntries(Object.entries(L.sessions).filter(([id,s])=>s.week!==wk)),newSessions);
+  saveL();
+  return{count:Object.values(newSessions).length,overflow};
+}
+function weekKey(){return iso(cursorWeek);}
+
+/* ===================== Render: Board ===================== */
+function render(){
+  document.querySelectorAll('.tabbar button').forEach(b=>b.classList.toggle('on',b.dataset.tab===tab));
+  if(tab==='board')renderBoard();
+  else if(tab==='modules')renderModules();
+  else if(tab==='plan')renderPlan();
+  else renderSettings();
+}
+function weekSessions(){return Object.entries(L.sessions).filter(([id,s])=>s.week===weekKey()).map(([id,s])=>({id,...s}));}
+function renderBoard(){
+  loadSP();
+  $('#hTitle').textContent='Board';
+  const end=addDays(cursorWeek,6);
+  $('#hSub').textContent='Woche '+fmtDM(cursorWeek)+' – '+fmtDM(end);
+  const vis=weekDates();
+  const ws=weekSessions();
+  const total=ws.length, done=ws.filter(s=>L.done[s.id]).length;
+  const pct=total?Math.round(done/total*100):0;
+  let html=`<div class="board-head">
+    <div class="pb-top"><div class="big">${done}<small>/${total} Feldern</small></div>
+      <div class="streak">🔥 ${L.streak.count} Tage</div></div>
+    <div class="track"><div style="width:${pct}%"></div></div>
+    <div class="pb-note">${total===0?'Noch nichts geplant – tippe unten auf „Planen".':pct===100?'Woche komplett gelöst. Stark! 🎉':'Noch '+(total-done)+' Felder bis die Woche voll ist.'}</div>
+  </div>`;
+
+  if(L.modules.length===0){
+    content.innerHTML=html+`<div class="empty"><div class="big">◉</div><p>Noch keine Module</p><p style="color:var(--text-3)">Lege unter „Module" Julias Fächer an.</p></div>`;
+    bindBoard();return;
+  }
+
+  // Build board grid
+  const today=new Date();
+  const maxRows=L.settings.maxPerDay;
+  html+=`<div class="board" style="--cols:${vis.length}">`;
+  html+=`<div></div>`;
+  vis.forEach(d=>{const t=sameDay(d,today);html+=`<div class="bh ${t?'today':''}">${DAYS_SH[(d.getDay()+6)%7]}<small>${d.getDate()}</small></div>`;});
+  for(let r=0;r<maxRows;r++){
+    html+=`<div class="rowlbl">${r+1}</div>`;
+    vis.forEach(d=>{
+      const dk=iso(d);
+      const blocked=L.blocks[dk+'#'+r]==='block';
+      const sess=ws.find(s=>s.date===dk&&s.slot===r);
+      if(blocked){html+=`<div class="cell blocked" data-dk="${dk}" data-r="${r}" title="blockiert"></div>`;}
+      else if(sess){const isDone=L.done[sess.id];
+        html+=`<div class="cell filled ${isDone?'done':''}" data-sess="${sess.id}" style="background:${sess.color}${isDone?'':'cc'}">${isDone?'':`<div class="dot" style="background:#fff"></div>`}</div>`;}
+      else{html+=`<div class="cell" data-dk="${dk}" data-r="${r}"></div>`;}
+    });
+  }
+  html+=`</div>`;
+  // legend
+  html+=`<div class="legend">`;
+  L.modules.forEach(m=>html+=`<span><i style="background:${m.color}"></i>${esc(m.name)}</span>`);
+  html+=`<span><i style="background:var(--cell)"></i>offen</span></div>`;
+
+  // today's sessions as list
+  const tdk=iso(today);
+  const todays=ws.filter(s=>s.date===tdk).sort((a,b)=>a.slot-b.slot);
+  if(vis.some(d=>sameDay(d,today))){
+    html+=`<div class="today-head">Heute dran${todays.length?'':' – nichts geplant 🌿'}</div>`;
+    todays.forEach(s=>{
+      const isDone=L.done[s.id];const mod=L.modules.find(m=>m.id===s.modId);
+      html+=`<div class="sess">
+        <div class="bar" style="background:${s.color}"></div>
+        <div class="body"><div class="ti">${esc(s.title)}</div>
+          <div class="meta">${s.min} Min · nachbereiten${s.skipped?' · <b>verpasste VL</b>':''}${mod&&mod.linkUrl?' · 📁':''}</div></div>
+        <div class="check ${isDone?'on':''}" data-done="${s.id}">✓</div>
+      </div>`;
+    });
+  }
+  content.innerHTML=html;
+  bindBoard();
+}
+function bindBoard(){
+  const w=$('.track>div');if(w)requestAnimationFrame(()=>{});
+  content.querySelectorAll('[data-done]').forEach(el=>el.onclick=()=>toggleDone(el.dataset.done));
+  content.querySelectorAll('.cell[data-sess]').forEach(el=>el.onclick=()=>toggleDone(el.dataset.sess,el));
+  content.querySelectorAll('.cell[data-dk]').forEach(el=>el.onclick=()=>{blockTarget={dk:el.dataset.dk,r:+el.dataset.r};openBlock();});
+}
+function toggleDone(id,cellEl){
+  const was=L.done[id];
+  if(was){delete L.done[id];}
+  else{L.done[id]=Date.now();bumpStreak();rewardTick();}
+  saveL();
+  if(cellEl&&!was){cellEl.classList.add('pop');}
+  render();
+  if(!was)toast('Feld gelöst ✓');
+}
+function bumpStreak(){
+  const t=iso(new Date());
+  if(L.streak.last===t)return;
+  const y=iso(addDays(new Date(),-1));
+  if(L.streak.last===y)L.streak.count++;
+  else if(L.streak.last!==t)L.streak.count=1;
+  L.streak.last=t;
+}
+function rewardTick(){
+  L.settings.rewardProgress=(L.settings.rewardProgress||0)+1;
+  if(L.settings.rewardProgress>=L.settings.rewardEvery){
+    L.settings.rewardProgress=0;saveL();
+    setTimeout(openReward,500);
+  }
+}
+
+/* ===================== Render: Modules ===================== */
+function renderModules(){
+  loadSP();
+  $('#hTitle').textContent='Module';
+  $('#hSub').textContent=L.modules.length?L.modules.length+' Fächer':'Julias Fächer';
+  if(L.modules.length===0){
+    content.innerHTML=`<div class="empty"><div class="big">＋</div><p>Noch keine Module</p><p style="color:var(--text-3)">Tippe unten rechts, um Julias erstes Fach anzulegen.</p></div>
+    <button class="btn-primary" id="addMod">＋ Modul hinzufügen</button>`;
+    $('#addMod').onclick=()=>openMod(null);return;
+  }
+  let html='';
+  L.modules.forEach(m=>{
+    const linked=m.linkId?SP.courses.find(c=>c.id===m.linkId):null;
+    const prioTxt=['','Niedrig','Normal','Hoch'][m.prio];
+    const files=m.files||[];const fdone=files.filter(f=>f.done).length;
+    html+=`<div class="card">
+      <div class="ti"><span class="mod-dot" style="background:${m.color}"></span>${esc(m.name)}</div>
+      <div class="sub">${linked?'↔ '+esc(linked.title):'eigenständig'} · Priorität ${prioTxt}${files.length?' · '+fdone+'/'+files.length+' Dateien':''}</div>
+      <div class="files" ${files.length?'':'style="display:none"'} id="files-${m.id}">
+        ${files.map((f,i)=>`<div class="file-row ${f.done?'on':''}"><div class="fc ${f.done?'on':''}" data-file="${m.id}:${i}">✓</div><span class="fname">${esc(f.name)}</span><span class="fdel" data-delfile="${m.id}:${i}">×</span></div>`).join('')}
+      </div>
+      <div class="addfile"><input type="text" placeholder="Datei / Kapitel eintragen…" data-addfile="${m.id}"><button class="pill" data-addbtn="${m.id}">＋</button></div>
+      <div class="mod-actions">
+        ${m.linkUrl?`<button class="pill accent" data-open="${m.id}">📁 Dateien öffnen</button>`:''}
+        <button class="pill" data-edit="${m.id}">Bearbeiten</button>
+      </div>
+    </div>`;
+  });
+  html+=`<button class="btn-primary" id="addMod">＋ Modul hinzufügen</button>`;
+  content.innerHTML=html;
+  $('#addMod').onclick=()=>openMod(null);
+  content.querySelectorAll('[data-edit]').forEach(el=>el.onclick=()=>openMod(el.dataset.edit));
+  content.querySelectorAll('[data-open]').forEach(el=>el.onclick=()=>{const m=L.modules.find(x=>x.id===el.dataset.open);openLink(m.linkUrl);});
+  content.querySelectorAll('[data-file]').forEach(el=>el.onclick=()=>{const[mid,i]=el.dataset.file.split(':');const m=L.modules.find(x=>x.id===mid);m.files[+i].done=!m.files[+i].done;saveL();render();});
+  content.querySelectorAll('[data-delfile]').forEach(el=>el.onclick=()=>{const[mid,i]=el.dataset.delfile.split(':');const m=L.modules.find(x=>x.id===mid);m.files.splice(+i,1);saveL();render();});
+  content.querySelectorAll('[data-addbtn]').forEach(el=>el.onclick=()=>{const mid=el.dataset.addbtn;const inp=content.querySelector(`[data-addfile="${mid}"]`);const v=inp.value.trim();if(!v)return;const m=L.modules.find(x=>x.id===mid);m.files=m.files||[];m.files.push({name:v,done:false});saveL();render();});
+}
+function openLink(url){if(!url)return;try{window.open(url,'_blank');}catch(e){location.href=url;}}
+
+/* ===================== Render: Plan ===================== */
+function renderPlan(){
+  loadSP();
+  $('#hTitle').textContent='Planen';
+  $('#hSub').textContent='Lernzeiten in freie Lücken verteilen';
+  const linkedCount=L.modules.filter(m=>m.linkId).length;
+  let html=`<div class="card">
+    <div class="ti">↻ Automatisch planen</div>
+    <div class="sub">Legt für jede Vorlesung dieser Woche eine Nachbereitung an – schont volle Tage, respektiert blockierte Zeiten.</div>
+    <div class="mod-actions"><button class="pill accent" id="openPlan">Woche planen…</button></div>
+  </div>`;
+  if(SP.courses.length===0){
+    html+=`<div class="card"><div class="ti">⚠ Kein Stundenplan gefunden</div><div class="sub">Dieser Planer liest die Kurse aus der Stundenplan-App auf diesem Gerät. Importiere unter „Mehr → Stundenplan laden" das Backup aus OneDrive, oder installiere beide Apps auf dem Tablet.</div></div>`;
+  }else{
+    html+=`<div class="card"><div class="ti">Dein Stundenplan</div><div class="sub">${SP.courses.length} Kurse erkannt · ${linkedCount} mit Modul verknüpft</div>
+      <div class="help" style="margin-top:8px">Verknüpfe Module mit Kursen (unter „Module"), damit die Nachbereitung automatisch geplant wird.</div></div>`;
+  }
+  html+=`<div class="card"><div class="ti">So bleibt es machbar</div>
+    <div class="sub" style="line-height:1.6">• Max. ${L.settings.maxPerDay} Lernblöcke pro Tag (einstellbar)<br>• Volle Kurstage bekommen automatisch weniger<br>• Tippe im Board auf ein leeres Feld → „Keine Zeit", um es zu sperren<br>• Verpasste Vorlesung? Im Board bleibt die Nachbereitung – die Kurszeit wird frei</div></div>`;
+  content.innerHTML=html;
+  $('#openPlan').onclick=openPlanSheet;
+}
+
+/* ===================== Render: Settings ===================== */
+function renderSettings(){
+  $('#hTitle').textContent='Mehr';
+  $('#hSub').textContent='Einstellungen & Daten';
+  let html=`<div class="card">
+    <div class="ti">Lern-Rhythmus</div>
+    <div class="field" style="margin-top:12px"><label>Max. Lernblöcke pro Tag</label>
+      <div class="stepper"><button data-step="maxPerDay:-1">−</button><span id="stMax">${L.settings.maxPerDay}</span><button data-step="maxPerDay:1">＋</button></div></div>
+    <div class="field"><label>Länge pro Block (Minuten)</label>
+      <div class="stepper"><button data-step="sessionMin:-5">−</button><span id="stMin">${L.settings.sessionMin}</span><button data-step="sessionMin:5">＋</button></div>
+      <div class="help">Kurze Blöcke (25–30 Min) motivieren am meisten – jedes gelöste Feld ist ein kleiner Erfolg.</div></div>
+    <div class="field"><label>Belohnung (Sudoku) nach … Feldern</label>
+      <div class="stepper"><button data-step="rewardEvery:-1">−</button><span id="stRew">${L.settings.rewardEvery}</span><button data-step="rewardEvery:1">＋</button></div></div>
+  </div>`;
+  html+=`<div class="card"><div class="ti">Daten (OneDrive-Backup)</div>
+    <div class="sub">Sichere Module & Fortschritt in denselben OneDrive-Ordner wie den Stundenplan.</div>
+    <div class="menu-item" id="expBtn"><span class="mi">↧</span><div>Lernplan exportieren<small>lernplaner-backup.json</small></div></div>
+    <div class="menu-item" id="impLBtn"><span class="mi">↥</span><div>Lernplan importieren<small>Backup wiederherstellen</small></div></div>
+    <input type="file" id="impLFile" accept=".json" style="display:none">
+  </div>`;
+  html+=`<div class="card"><div class="ti">Stundenplan</div>
+    <div class="sub">${SP.courses.length} Kurse geladen</div>
+    <div class="menu-item" id="impSPBtn"><span class="mi">↻</span><div>Stundenplan laden<small>stundenplan-backup.json aus OneDrive</small></div></div>
+    <input type="file" id="impSPFile" accept=".json" style="display:none">
+    <div class="menu-item" id="rewNow"><span class="mi">🎲</span><div>Sudoku jetzt spielen<small>als Pause zwischendurch</small></div></div>
+  </div>`;
+  html+=`<div class="card"><div class="ti" style="color:#e24b4a">Zurücksetzen</div>
+    <div class="menu-item" id="clearBtn" style="color:#e24b4a"><span class="mi">⌫</span><div>Alle Lerndaten löschen<small>Stundenplan bleibt erhalten</small></div></div></div>`;
+  html+=`<div class="help" style="text-align:center;margin-top:16px">Lernplan · läuft offline · Daten bleiben auf dem Gerät</div>`;
+  content.innerHTML=html;
+  content.querySelectorAll('[data-step]').forEach(el=>el.onclick=()=>{
+    const[k,d]=el.dataset.step.split(':');L.settings[k]=Math.max(k==='sessionMin'?5:1,(L.settings[k]||0)+Number(d));saveL();renderSettings();});
+  $('#expBtn').onclick=exportL;
+  $('#impLBtn').onclick=()=>$('#impLFile').click();
+  $('#impLFile').onchange=e=>{if(e.target.files[0])importL(e.target.files[0]);};
+  $('#impSPBtn').onclick=()=>$('#impSPFile').click();
+  $('#impSPFile').onchange=e=>{if(e.target.files[0])importSP(e.target.files[0]);};
+  $('#rewNow').onclick=openReward;
+  $('#clearBtn').onclick=()=>{if(confirm('Alle Module, Sessions und Fortschritt löschen? Der Stundenplan bleibt.')){localStorage.removeItem(LP_KEY);location.reload();}};
+}
+
+/* ===================== Module sheet ===================== */
+function openMod(id){
+  loadSP();editModId=id;
+  const sel=$('#mLink');sel.innerHTML='<option value="">— kein Kurs (eigenständig) —</option>';
+  SP.courses.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.title+' ('+DAYS_SH[c.dayIdx]+' '+c.start+')';sel.appendChild(o);});
+  const cl=$('#mColors');cl.innerHTML='';
+  COLORS.forEach(col=>{const s=document.createElement('div');s.className='sw';s.style.background=col;s.onclick=()=>{pick.color=col;[...cl.children].forEach(x=>x.classList.remove('on'));s.classList.add('on');};cl.appendChild(s);});
+  const setPrio=v=>{pick.prio=v;document.querySelectorAll('#mPrio button').forEach(b=>b.classList.toggle('on',+b.dataset.v===v));};
+  document.querySelectorAll('#mPrio button').forEach(b=>b.onclick=()=>setPrio(+b.dataset.v));
+  if(id){
+    const m=L.modules.find(x=>x.id===id);
+    $('#modTitle').textContent='Modul bearbeiten';
+    $('#mName').value=m.name;$('#mLink').value=m.linkId||'';$('#mLinkUrl').value=m.linkUrl||'';
+    pick.color=m.color;pick.prio=m.prio;$('#modDelete').style.display='block';
+  }else{
+    $('#modTitle').textContent='Neues Modul';
+    $('#mName').value='';$('#mLink').value='';$('#mLinkUrl').value='';
+    pick.color=COLORS[L.modules.length%COLORS.length];pick.prio=2;$('#modDelete').style.display='none';
+  }
+  [...cl.children].forEach(s=>s.classList.toggle('on',s.style.background===colToRgb(pick.color)||s.style.background===pick.color));
+  setPrio(pick.prio);
+  showSheet('modSheet');
+}
+function colToRgb(hex){return hex;}
+function saveMod(){
+  const name=$('#mName').value.trim();if(!name){toast('Bitte Namen eingeben');return;}
+  const data={name,linkId:$('#mLink').value||null,linkUrl:$('#mLinkUrl').value.trim()||null,color:pick.color,prio:pick.prio};
+  if(editModId){Object.assign(L.modules.find(x=>x.id===editModId),data);}
+  else{data.id='m'+Date.now().toString(36);data.files=[];L.modules.push(data);}
+  saveL();hideSheets();render();toast(editModId?'Gespeichert':'Modul angelegt');
+}
+function delMod(){if(!editModId)return;L.modules=L.modules.filter(x=>x.id!==editModId);
+  Object.keys(L.sessions).forEach(k=>{if(L.sessions[k].modId===editModId)delete L.sessions[k];});
+  saveL();hideSheets();render();toast('Gelöscht');}
+
+/* ===================== Block sheet ===================== */
+function openBlock(){
+  const cur=L.blocks[blockTarget.dk+'#'+blockTarget.r]||'free';
+  document.querySelectorAll('#blkType button').forEach(b=>b.classList.toggle('on',b.dataset.v===(cur==='block'?'block':'free')));
+  $('#blkHelp').textContent='„Keine Zeit" sperrt dieses Feld – beim Planen kommt dort nichts hin. Danach „Planen" erneut tippen, damit sich alles neu verteilt.';
+  document.querySelectorAll('#blkType button').forEach(b=>b.onclick=()=>{
+    document.querySelectorAll('#blkType button').forEach(x=>x.classList.remove('on'));b.classList.add('on');});
+  showSheet('blockSheet');
+}
+function saveBlock(){
+  const v=document.querySelector('#blkType button.on').dataset.v;
+  const key=blockTarget.dk+'#'+blockTarget.r;
+  if(v==='block')L.blocks[key]='block';else delete L.blocks[key];
+  saveL();hideSheets();render();
+}
+
+/* ===================== Plan sheet ===================== */
+function openPlanSheet(){
+  const body=$('#planBody');
+  if(L.modules.length===0){body.innerHTML='<div class="empty"><p>Lege zuerst Module an.</p></div>';showSheet('planSheet');return;}
+  let html=`<div class="help" style="margin-bottom:12px">Welche Module sollen diese Woche eingeplant werden? Verknüpfte Module werden pro Vorlesung nachbereitet.</div>`;
+  L.modules.forEach(m=>{
+    html+=`<label style="display:flex;align-items:center;gap:11px;padding:11px 0;border-bottom:.5px solid var(--line)">
+      <input type="checkbox" checked data-plan="${m.id}" style="width:20px;height:20px">
+      <span class="mod-dot" style="background:${m.color}"></span>
+      <span style="flex:1">${esc(m.name)}</span>
+      <span style="font-size:12px;color:var(--text-2)">${['','niedrig','normal','hoch'][m.prio]}</span></label>`;
+  });
+  body.innerHTML=html;showSheet('planSheet');
+}
+function doPlan(){
+  const ids=[...document.querySelectorAll('[data-plan]:checked')].map(c=>c.dataset.plan);
+  const r=planWeek(ids);
+  hideSheets();tab='board';render();
+  toast(r.count+' Felder geplant'+(r.overflow?' · '+r.overflow+' passten nicht':''));
+}
+
+/* ===================== Reward: mini 4x4 sudoku ===================== */
+function openReward(){
+  const body=$('#rewardBody');
+  const puz=genSudoku();
+  let html=`<div class="reward"><div class="emo">🎉</div><p style="font-size:16px;font-weight:600;margin:0">Pause verdient!</p>
+    <p style="color:var(--text-2);margin:4px 0 0">Löse das Mini-Sudoku – jede Zeile, Spalte & jeder 2×2-Block 1–4.</p></div>
+    <div class="sudoku" id="sudoku"></div>
+    <button class="btn-primary" id="checkSud">Prüfen</button>
+    <button class="pill" id="newSud" style="width:100%;margin-top:8px;justify-content:center">Neues Rätsel</button>`;
+  body.innerHTML=html;
+  buildSudoku(puz);
+  $('#checkSud').onclick=checkSudoku;
+  $('#newSud').onclick=openReward;
+  showSheet('rewardSheet');
+}
+let sudSol=null;
+function genSudoku(){
+  // generate full valid 4x4 then remove cells
+  const base=[[1,2,3,4],[3,4,1,2],[2,1,4,3],[4,3,2,1]];
+  // shuffle rows within bands, cols within stacks, and digit relabel
+  const perm=shuffle([1,2,3,4]);
+  let g=base.map(r=>r.map(v=>perm[v-1]));
+  if(Math.random()<.5)g=[g[1],g[0],g[3],g[2]];
+  if(Math.random()<.5)g=[g[2],g[3],g[0],g[1]];
+  if(Math.random()<.5)g=g.map(r=>[r[1],r[0],r[3],r[2]]);
+  sudSol=g.map(r=>r.slice());
+  // remove ~8 cells
+  const puz=g.map(r=>r.slice());let rm=8;
+  while(rm>0){const i=Math.floor(Math.random()*4),j=Math.floor(Math.random()*4);if(puz[i][j]!==0){puz[i][j]=0;rm--;}}
+  return puz;
+}
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;}
+function buildSudoku(puz){
+  const el=$('#sudoku');el.innerHTML='';
+  for(let i=0;i<4;i++)for(let j=0;j<4;j++){
+    const inp=document.createElement('input');inp.maxLength=1;inp.inputMode='numeric';
+    inp.style.borderWidth=((j===2)?'0 0 0 2px':'')||'';
+    if(puz[i][j]){inp.value=puz[i][j];inp.readOnly=true;inp.className='fixed';}
+    inp.dataset.i=i;inp.dataset.j=j;
+    inp.oninput=()=>{inp.value=inp.value.replace(/[^1-4]/g,'');inp.classList.remove('bad');};
+    el.appendChild(inp);
+  }
+}
+function checkSudoku(){
+  const inps=$('#sudoku').querySelectorAll('input');let ok=true;
+  inps.forEach(inp=>{const i=+inp.dataset.i,j=+inp.dataset.j;const v=+inp.value;
+    if(v!==sudSol[i][j]){ok=false;if(inp.value)inp.classList.add('bad');}});
+  if(ok){toast('Gelöst! 🧩 Zurück ans Lernen 💪');hideSheets();}
+  else toast('Noch nicht ganz – rote Felder stimmen nicht');
+}
+
+/* ===================== Export / import ===================== */
+function download(obj,name){const b=new Blob([JSON.stringify(obj,null,2)],{type:'application/json'});const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=name;a.click();URL.revokeObjectURL(u);}
+function exportL(){download({modules:L.modules,sessions:L.sessions,blocks:L.blocks,done:L.done,streak:L.streak,settings:L.settings},'lernplaner-backup.json');toast('Exportiert – in OneDrive sichern');}
+function importL(file){const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(d.modules){L=Object.assign(L,d);saveL();render();toast('Importiert');}else toast('Ungültige Datei');}catch(e){toast('Fehler beim Import');}};r.readAsText(file);}
+function importSP(file){const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(d.courses){localStorage.setItem(SP_KEY,JSON.stringify(d));loadSP();render();toast(d.courses.length+' Kurse geladen');}else toast('Keine Kurse in Datei');}catch(e){toast('Fehler beim Laden');}};r.readAsText(file);}
+
+/* ===================== Sheets / util ===================== */
+function showSheet(id){$('#scrim').classList.add('show');$('#'+id).classList.add('show');}
+function hideSheets(){$('#scrim').classList.remove('show');document.querySelectorAll('.sheet').forEach(s=>s.classList.remove('show'));}
+let toastT;function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('show'),2000);}
+function esc(s){return(s||'').replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[m]));}
+
+/* ===================== Events ===================== */
+document.querySelectorAll('.tabbar button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();});
+$('#modCancel').onclick=hideSheets;$('#modSave').onclick=saveMod;$('#modDelete').onclick=delMod;
+$('#blkCancel').onclick=hideSheets;$('#blkSave').onclick=saveBlock;
+$('#planCancel').onclick=hideSheets;$('#planDo').onclick=doPlan;
+$('#rewClose').onclick=hideSheets;
+$('#scrim').onclick=hideSheets;
+
+/* ===================== Passwortsperre ===================== */
+const LOCK_PW='DeinLernplanerMeinSchatz!';
+const LOCK_KEY='lernplan_unlocked';
+function unlockApp(){document.getElementById('lockScreen').style.display='none';loadL();loadSP();render();
+  if('serviceWorker' in navigator)navigator.serviceWorker.register('lernplan-sw.js').catch(()=>{});}
+function tryUnlock(){
+  const v=document.getElementById('lockInput').value;
+  if(v===LOCK_PW){if(document.getElementById('lockRemember').checked){try{localStorage.setItem(LOCK_KEY,'1');}catch(e){}}unlockApp();}
+  else{const e=document.getElementById('lockErr');e.textContent='Falsches Passwort';const i=document.getElementById('lockInput');i.value='';i.focus();}
+}
+(function initLock(){
+  let ok=false;try{ok=localStorage.getItem(LOCK_KEY)==='1';}catch(e){}
+  if(ok){unlockApp();return;}
+  const inp=document.getElementById('lockInput');
+  document.getElementById('lockBtn').onclick=tryUnlock;
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter')tryUnlock();});
+  setTimeout(()=>inp.focus(),200);
+})();
+</script>
+</body>
+</html>

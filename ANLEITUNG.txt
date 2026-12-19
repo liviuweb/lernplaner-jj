@@ -1,0 +1,60 @@
+STUNDENPLAN + LERNPLAN – flach für GitHub Pages
+================================================
+
+Alle Dateien liegen flach (keine Unterordner), damit du sie einzeln
+über Safari auf GitHub hochladen kannst.
+
+PASSWORT (beide Apps): DeinLernplanerMeinSchatz!
+  - Beim Öffnen abgefragt. "Auf diesem Gerät merken" = nur einmal eingeben.
+  - Hinweis: Das Passwort liegt sichtbar im Code. Es sperrt gegen neugierige
+    Blicke, ist aber kein echter Schutz gegen jemanden, der es darauf anlegt.
+    Julias Daten liegen ohnehin nur lokal auf dem Gerät, nie im Code.
+
+------------------------------------------------------------------
+DATEIEN (alle in EIN GitHub-Repo, ohne Unterordner)
+------------------------------------------------------------------
+  index.html                  (Startseite mit Links zu beiden Apps)
+  stundenplan.html
+  stundenplan-manifest.json
+  stundenplan-sw.js
+  plan-icon-180.png
+  plan-icon-512.png
+  lernplan.html
+  lernplan-manifest.json
+  lernplan-sw.js
+  lern-icon-180.png
+  lern-icon-512.png
+
+------------------------------------------------------------------
+HOCHLADEN (über Safari am iPhone/Tablet, ganz ohne PC)
+------------------------------------------------------------------
+  1. github.com -> anmelden -> "+" -> New repository.
+     Name z.B. "plan", Public, Create repository.
+  2. "uploading an existing file" antippen.
+  3. Die Dateien einzeln auswählen und hochladen (Safari lädt sie einzeln;
+     du kannst mehrere Durchgänge machen). Dann "Commit changes".
+  4. Settings -> Pages -> Branch: main, Ordner: / (root) -> Save.
+  5. Nach 1-2 Min erscheint oben die Adresse, z.B.
+       https://DEINNAME.github.io/plan/
+
+------------------------------------------------------------------
+AUFS TABLET / IPHONE ALS ICON
+------------------------------------------------------------------
+  - Startseite:  https://DEINNAME.github.io/plan/
+  - Stundenplan: https://DEINNAME.github.io/plan/stundenplan.html
+  - Lernplan:    https://DEINNAME.github.io/plan/lernplan.html
+
+  Adresse in Chrome (Tablet) bzw. Safari (iPhone) öffnen ->
+  Menü -> "App installieren" / "Zum Startbildschirm hinzufügen".
+
+------------------------------------------------------------------
+VERKNÜPFUNG STUNDENPLAN <-> LERNPLAN
+------------------------------------------------------------------
+  Weil beide Apps unter derselben Adresse laufen, TEILEN sie sich die
+  Daten automatisch: Kurse, die im Stundenplan angelegt werden, stehen
+  im Lernplan sofort zur Verfügung (gleicher Browser, gleiches Gerät).
+  Ein manueller Export/Import ist dann nur noch fürs Backup oder den
+  Gerätewechsel nötig (Menü -> Daten exportieren -> in OneDrive sichern).
+
+  ONEDRIVE: pro Fach einen Ordner anlegen, Freigabe-Link kopieren und
+  im Lernplan beim Modul unter "OneDrive-Ordner" eintragen.
