@@ -182,20 +182,6 @@ header{padding:calc(var(--safe-t) + 14px) 18px 10px;background:var(--bg);border-
 
 <div class="scrim" id="scrim"></div>
 
-<!-- Module editor -->
-<div class="sheet" id="modSheet">
-  <div class="grab"></div>
-  <div class="sheet-head"><button id="modCancel">Abbrechen</button><div class="st" id="modTitle">Modul</div><button id="modSave">Sichern</button></div>
-  <div class="sheet-body">
-    <div class="field"><label>Fach / Modul</label><input id="mName" type="text" placeholder="z.B. Statistik" autocomplete="off"></div>
-    <div class="field"><label>Mit Kurs im Stundenplan verknüpfen</label><select id="mLink"><option value="">— kein Kurs (eigenständig) —</option></select><div class="help">Verknüpfte Module werden nach jeder Vorlesung automatisch zum Nachbereiten eingeplant.</div></div>
-    <div class="field"><label>Farbe</label><div class="colors" id="mColors"></div></div>
-    <div class="field"><label>Priorität</label><div class="seg" id="mPrio"><button data-v="1">Niedrig</button><button data-v="2" class="on">Normal</button><button data-v="3">Hoch (Prüfung nah)</button></div></div>
-    <div class="field"><label>OneDrive-Ordner (Link)</label><input id="mLinkUrl" type="url" placeholder="https://1drv.ms/..." autocomplete="off"><div class="help">In OneDrive den Modul-Ordner freigeben → Link kopieren → hier einfügen. Julia öffnet ihn per Tipp.</div></div>
-    <button class="btn-primary" id="modDelete" style="display:none;background:transparent;color:#e24b4a;border:.5px solid #e24b4a">Modul löschen</button>
-  </div>
-</div>
-
 <!-- Block/unavailable sheet -->
 <div class="sheet" id="blockSheet">
   <div class="grab"></div>
@@ -208,11 +194,16 @@ header{padding:calc(var(--safe-t) + 14px) 18px 10px;background:var(--bg);border-
   </div>
 </div>
 
-<!-- Plan sheet (choose modules this week) -->
-<div class="sheet" id="planSheet">
+<!-- Session actions sheet -->
+<div class="sheet" id="actSheet">
   <div class="grab"></div>
-  <div class="sheet-head"><button id="planCancel">Schließen</button><div class="st">Woche planen</div><button id="planDo">Planen</button></div>
-  <div class="sheet-body" id="planBody"></div>
+  <div class="sheet-head"><button id="actClose">Schließen</button><div class="st" id="actTitle">Lernblock</div><span style="width:60px"></span></div>
+  <div class="sheet-body">
+    <div class="sub" id="actSub" style="margin:-4px 0 14px;color:var(--text-2);font-size:13px"></div>
+    <button class="btn-primary" id="actDone">Erledigt ✓</button>
+    <button class="pill" id="actMove" style="width:100%;justify-content:center;margin-top:10px">Keine Zeit – verschieben</button>
+    <button class="pill" id="actCancelS" style="width:100%;justify-content:center;margin-top:10px;color:#e24b4a;border-color:#e24b4a">Absagen (mach was anderes)</button>
+  </div>
 </div>
 
 <!-- Reward sheet -->
@@ -278,6 +269,40 @@ function loadSP(){
   SP.courses=(plan.courses||[]).map(c=>Object.assign({},c,{_id:courseKey(c)}));
   SP.exams=plan.exams||[];
 }
+
+/* ===================== Automatische Fächer/Module =====================
+Statt Module von Hand anzulegen, leiten wir sie direkt aus Julias Kursen
+ab. Gruppierung nach 'subject' (fällt zurück auf den Kurstitel).
+Farbe automatisch, Priorität optional pro Fach überschreibbar. */
+const SUBJECT_NAMES={biwi:'Bildungswissenschaft',mathe:'Mathematik',sach:'Sachunterricht',deutsch:'Deutsch',
+  englisch:'Englisch',sport:'Sport',kunst:'Kunst',musik:'Musik',reli:'Religion',sachunterricht:'Sachunterricht'};
+const AUTO_COLORS=['#3a86d8','#1d9e75','#d85a30','#7f77dd','#d4537e','#ba7517','#0f6e56','#5f5e5a','#b23a7a','#2c6e9a'];
+function subjectKey(c){return (c.subject&&String(c.subject).trim())? 'subj:'+String(c.subject).trim().toLowerCase() : 'title:'+(c.title||c.code||'Kurs');}
+function subjectLabel(c){
+  if(c.subject){const k=String(c.subject).trim().toLowerCase();return SUBJECT_NAMES[k]||(k.charAt(0).toUpperCase()+k.slice(1));}
+  return c.title||c.code||'Kurs';
+}
+/* Liefert die aktuellen Module: automatisch aus Kursen + gespeicherte Overrides (Prio/Farbe/aus) */
+function autoModules(){
+  const map=new Map();
+  SP.courses.forEach(c=>{
+    const key=subjectKey(c);
+    if(!map.has(key))map.set(key,{key,label:subjectLabel(c),courseIds:[],titles:new Set()});
+    const m=map.get(key);m.courseIds.push(c._id);m.titles.add(c.title||c.code||'');
+  });
+  const ov=L.settings.modOverrides||{};
+  let i=0;const out=[];
+  for(const m of map.values()){
+    const o=ov[m.key]||{};
+    out.push({key:m.key,name:o.name||m.label,color:o.color||AUTO_COLORS[i%AUTO_COLORS.length],
+      prio:(o.prio!=null?o.prio:2),off:!!o.off,courseIds:m.courseIds,titles:[...m.titles].filter(Boolean)});
+    i++;
+  }
+  return out;
+}
+function moduleForCourse(c){const key=subjectKey(c);return autoModules().find(m=>m.key===key);}
+function setOverride(key,patch){L.settings.modOverrides=L.settings.modOverrides||{};
+  L.settings.modOverrides[key]=Object.assign({},L.settings.modOverrides[key]||{},patch);saveL();}
 function loadL(){try{const r=localStorage.getItem(LP_KEY);if(r)L=Object.assign(L,JSON.parse(r));}catch(e){}
   L.settings=Object.assign({maxPerDay:3,sessionMin:30,skipped:{},rewardEvery:6,rewardProgress:0,planId:null},L.settings||{});}
 function saveL(){localStorage.setItem(LP_KEY,JSON.stringify(L));}
@@ -304,13 +329,12 @@ function isSkipped(c,date){return !!L.settings.skipped[skipKey(c,date)];}
 
 /* ---- Klausuren: Tage bis zur nächsten Klausur eines Fachs (für Priorität) ---- */
 function examsForModule(mod){
-  // match exam to module by linked course title/subject
+  // Klausur einem Fach zuordnen: über Kurstitel des Fachs oder den Fachnamen
   if(!mod)return [];
-  const linked=mod.linkKey?SP.courses.find(c=>c._id===mod.linkKey):null;
-  const names=[mod.name, linked&&linked.title, linked&&linked.subject].filter(Boolean).map(s=>s.toLowerCase());
+  const names=[mod.name, ...(mod.titles||[])].filter(Boolean).map(s=>s.toLowerCase());
   return (SP.exams||[]).filter(x=>{
     const t=((x.title||'')+' '+(x.subject||'')+' '+((x.courses||[]).join(' '))).toLowerCase();
-    return names.some(n=>n&&(t.includes(n)||n.includes((x.title||'').toLowerCase())));
+    return names.some(n=>n&&(t.includes(n)||((x.title||'').toLowerCase()&&n.includes((x.title||'').toLowerCase()))));
   });
 }
 function daysToNextExam(mod,fromDate){
@@ -355,28 +379,24 @@ function dayCapacity(date){
   for(let i=0;i<L.settings.maxPerDay;i++){if(L.blocks[dk+'#'+i]==='block')cap--;}
   return Math.max(0,cap);
 }
-function planWeek(selectedModIds){
+function planWeek(selectedModKeys){
   const wk=weekKey();
-  // gather lecture-driven tasks for the week
+  const mods=autoModules();
+  const modByKey=new Map(mods.map(m=>[m.key,m]));
+  // Für jede Vorlesung dieser Woche eine Nachbereitung des zugehörigen Fachs
   const dates=[];for(let i=0;i<7;i++)dates.push(addDays(cursorWeek,i));
   let tasks=[];
   dates.forEach(date=>{
     coursesOn(date).forEach(c=>{
-      const mod=L.modules.find(m=>m.linkKey===c._id);
-      if(!mod)return;
-      if(selectedModIds&&!selectedModIds.includes(mod.id))return;
-      tasks.push({modId:mod.id,title:mod.name,color:mod.color,
+      const mod=modByKey.get(subjectKey(c));
+      if(!mod||mod.off)return;
+      if(selectedModKeys&&!selectedModKeys.includes(mod.key))return;
+      tasks.push({modKey:mod.key,title:mod.name,color:mod.color,
         prio:mod.prio+(isSkipped(c,date)?1:0)+examBonus(mod,date),
-        lectureDate:iso(date),skipped:isSkipped(c,date),courseId:c._id});
+        lectureDate:iso(date),skipped:isSkipped(c,date),courseId:c._id,courseTitle:c.title||c.code||''});
     });
   });
-  // eigenständige Module (ohne Kurs) -> Sessions nach Priorität (+Klausur-Bonus)
-  L.modules.filter(m=>!m.linkKey).forEach(m=>{
-    if(selectedModIds&&!selectedModIds.includes(m.id))return;
-    const n=Math.min(5,m.prio+examBonus(m));
-    for(let k=0;k<n;k++)tasks.push({modId:m.id,title:m.name,color:m.color,prio:m.prio+examBonus(m),lectureDate:null,skipped:false,courseId:null});
-  });
-  // sort: higher prio first, skipped first, earlier lecture first
+  // sort: höhere Priorität zuerst, verpasste zuerst, frühere Vorlesung zuerst
   tasks.sort((a,b)=>(b.prio-a.prio)||(b.skipped-a.skipped)||((a.lectureDate||'z').localeCompare(b.lectureDate||'z')));
   // build capacity map for visible days
   const vis=weekDates();
@@ -404,8 +424,8 @@ function planWeek(selectedModIds){
     if(!best)return false;
     const idx=slotCount[best];
     const id='s'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
-    newSessions[id]={week:wk,date:best,slot:idx,modId:t.modId,title:t.title,color:t.color,
-      lectureDate:t.lectureDate,skipped:t.skipped,min:L.settings.sessionMin,pinned:false};
+    newSessions[id]={week:wk,date:best,slot:idx,modKey:t.modKey,title:t.title,color:t.color,
+      courseTitle:t.courseTitle,lectureDate:t.lectureDate,skipped:t.skipped,min:L.settings.sessionMin,pinned:false};
     slotCount[best]++;return true;
   }
   let overflow=0;
@@ -441,8 +461,9 @@ function renderBoard(){
     <div class="pb-note">${total===0?'Noch nichts geplant – tippe unten auf „Planen".':pct===100?'Woche komplett gelöst. Stark! 🎉':'Noch '+(total-done)+' Felder bis die Woche voll ist.'}</div>
   </div>`;
 
-  if(L.modules.length===0){
-    content.innerHTML=html+`<div class="empty"><div class="big">◉</div><p>Noch keine Module</p><p style="color:var(--text-3)">Lege unter „Module" Julias Fächer an.</p></div>`;
+  const mods=autoModules();
+  if(mods.length===0){
+    content.innerHTML=html+`<div class="empty"><div class="big">◉</div><p>Keine Kurse gefunden</p><p style="color:var(--text-3)">Öffne zuerst „Mein Semester" auf diesem Gerät und entsperre es einmal.</p></div>`;
     bindBoard();return;
   }
 
@@ -467,7 +488,7 @@ function renderBoard(){
   html+=`</div>`;
   // legend
   html+=`<div class="legend">`;
-  L.modules.forEach(m=>html+=`<span><i style="background:${m.color}"></i>${esc(m.name)}</span>`);
+  mods.filter(m=>!m.off).forEach(m=>html+=`<span><i style="background:${m.color}"></i>${esc(m.name)}</span>`);
   html+=`<span><i style="background:var(--cell)"></i>offen</span></div>`;
 
   // today's sessions as list
@@ -476,11 +497,11 @@ function renderBoard(){
   if(vis.some(d=>sameDay(d,today))){
     html+=`<div class="today-head">Heute dran${todays.length?'':' – nichts geplant 🌿'}</div>`;
     todays.forEach(s=>{
-      const isDone=L.done[s.id];const mod=L.modules.find(m=>m.id===s.modId);
+      const isDone=L.done[s.id];
       html+=`<div class="sess">
         <div class="bar" style="background:${s.color}"></div>
         <div class="body"><div class="ti">${esc(s.title)}</div>
-          <div class="meta">${s.min} Min · nachbereiten${s.skipped?' · <b>verpasste VL</b>':''}${mod&&mod.linkUrl?' · 📁':''}</div></div>
+          <div class="meta">${s.min} Min · nachbereiten${s.courseTitle?' · '+esc(s.courseTitle):''}${s.skipped?' · <b>verpasst</b>':''}</div></div>
         <div class="check ${isDone?'on':''}" data-done="${s.id}">✓</div>
       </div>`;
     });
@@ -489,11 +510,32 @@ function renderBoard(){
   bindBoard();
 }
 function bindBoard(){
-  const w=$('.track>div');if(w)requestAnimationFrame(()=>{});
   content.querySelectorAll('[data-done]').forEach(el=>el.onclick=()=>toggleDone(el.dataset.done));
-  content.querySelectorAll('.cell[data-sess]').forEach(el=>el.onclick=()=>toggleDone(el.dataset.sess,el));
+  content.querySelectorAll('.cell[data-sess]').forEach(el=>el.onclick=()=>openSessionActions(el.dataset.sess));
   content.querySelectorAll('.cell[data-dk]').forEach(el=>el.onclick=()=>{blockTarget={dk:el.dataset.dk,r:+el.dataset.r};openBlock();});
 }
+/* Aktions-Sheet beim Tippen auf ein belegtes Board-Feld (Flexibilität) */
+let actSessId=null;
+function openSessionActions(id){
+  actSessId=id;const s=L.sessions[id];if(!s)return;
+  const isDone=!!L.done[id];
+  $('#actTitle').textContent=s.title;
+  $('#actSub').textContent=(s.courseTitle?s.courseTitle+' · ':'')+s.min+' Min';
+  $('#actDone').textContent=isDone?'Doch nicht erledigt':'Erledigt ✓';
+  showSheet('actSheet');
+}
+function actMarkDone(){toggleDone(actSessId);hideSheets();}
+function actMoveTomorrow(){
+  const s=L.sessions[actSessId];if(!s)return;
+  // ins nächste freie Feld eines späteren sichtbaren Tages verschieben
+  const vis=weekDates().map(iso);let from=vis.indexOf(s.date);
+  for(let i=from+1;i<vis.length;i++){const dk=vis[i];const date=new Date(dk+'T12:00');
+    const used=weekSessions().filter(x=>x.date===dk).length;
+    if(used<dayCapacity(date)){s.date=dk;s.slot=used;s.pinned=true;delete L.done[actSessId];saveL();hideSheets();render();toast('Verschoben auf '+DAYS_SH[(date.getDay()+6)%7]);return;}
+  }
+  toast('Keine freie Lücke später in der Woche');
+}
+function actCancel(){delete L.sessions[actSessId];delete L.done[actSessId];saveL();hideSheets();render();toast('Abgesagt – der Rest bleibt');}
 function toggleDone(id,cellEl){
   const was=L.done[id];
   if(was){delete L.done[id];}
@@ -522,71 +564,63 @@ function rewardTick(){
 /* ===================== Render: Modules ===================== */
 function renderModules(){
   loadSP();
-  $('#hTitle').textContent='Module';
-  $('#hSub').textContent=L.modules.length?L.modules.length+' Fächer':'Julias Fächer';
-  if(L.modules.length===0){
-    content.innerHTML=`<div class="empty"><div class="big">＋</div><p>Noch keine Module</p><p style="color:var(--text-3)">Tippe unten rechts, um Julias erstes Fach anzulegen.</p></div>
-    <button class="btn-primary" id="addMod">＋ Modul hinzufügen</button>`;
-    $('#addMod').onclick=()=>openMod(null);return;
+  $('#hTitle').textContent='Fächer';
+  const mods=autoModules();
+  $('#hSub').textContent=mods.length?mods.length+' Fächer – automatisch aus dem Stundenplan':'Julias Fächer';
+  if(mods.length===0){
+    content.innerHTML=`<div class="empty"><div class="big">◉</div><p>Keine Kurse gefunden</p><p style="color:var(--text-3)">Öffne zuerst „Mein Semester" auf diesem Gerät und entsperre es einmal mit dem Passwort. Danach erscheinen Julias Fächer hier automatisch.</p></div>`;
+    return;
   }
-  let html='';
-  L.modules.forEach(m=>{
-    const linked=m.linkKey?SP.courses.find(c=>c._id===m.linkKey):null;
-    const prioTxt=['','Niedrig','Normal','Hoch'][m.prio];
-    const files=m.files||[];const fdone=files.filter(f=>f.done).length;
+  let html=`<div class="help" style="margin:2px 0 14px">Diese Fächer kommen direkt aus dem Stundenplan. Stell je Fach die Wichtigkeit ein oder schalte eins aus – mehr brauchst du nicht.</div>`;
+  mods.forEach(m=>{
     const dExam=daysToNextExam(m);
     const examTxt=dExam!==null?` · 📝 Klausur in ${dExam} Tg.`:'';
-    html+=`<div class="card">
+    const nCourses=m.courseIds.length;
+    html+=`<div class="card" style="${m.off?'opacity:.5':''}">
       <div class="ti"><span class="mod-dot" style="background:${m.color}"></span>${esc(m.name)}</div>
-      <div class="sub">${linked?'↔ '+esc(linked.title):'eigenständig'} · Priorität ${prioTxt}${files.length?' · '+fdone+'/'+files.length+' Dateien':''}${examTxt}</div>
-      <div class="files" ${files.length?'':'style="display:none"'} id="files-${m.id}">
-        ${files.map((f,i)=>`<div class="file-row ${f.done?'on':''}"><div class="fc ${f.done?'on':''}" data-file="${m.id}:${i}">✓</div><span class="fname">${esc(f.name)}</span><span class="fdel" data-delfile="${m.id}:${i}">×</span></div>`).join('')}
+      <div class="sub">${nCourses} ${nCourses===1?'Kurs':'Kurse'}${examTxt}</div>
+      <div class="field" style="margin:12px 0 0"><label>Wie wichtig?</label>
+        <div class="seg prio-seg" data-k="${m.key}">
+          <button data-v="1" class="${m.prio===1?'on':''}">Locker</button>
+          <button data-v="2" class="${m.prio===2?'on':''}">Normal</button>
+          <button data-v="3" class="${m.prio===3?'on':''}">Wichtig</button>
+        </div>
       </div>
-      <div class="addfile"><input type="text" placeholder="Datei / Kapitel eintragen…" data-addfile="${m.id}"><button class="pill" data-addbtn="${m.id}">＋</button></div>
-      <div class="mod-actions">
-        ${m.linkUrl?`<button class="pill accent" data-open="${m.id}">📁 Dateien öffnen</button>`:''}
-        <button class="pill" data-edit="${m.id}">Bearbeiten</button>
-      </div>
+      <div class="mod-actions"><button class="pill ${m.off?'accent':''}" data-toggle="${m.key}">${m.off?'Wieder einplanen':'Dieses Fach nicht lernen'}</button></div>
     </div>`;
   });
-  html+=`<button class="btn-primary" id="addMod">＋ Modul hinzufügen</button>`;
   content.innerHTML=html;
-  $('#addMod').onclick=()=>openMod(null);
-  content.querySelectorAll('[data-edit]').forEach(el=>el.onclick=()=>openMod(el.dataset.edit));
-  content.querySelectorAll('[data-open]').forEach(el=>el.onclick=()=>{const m=L.modules.find(x=>x.id===el.dataset.open);openLink(m.linkUrl);});
-  content.querySelectorAll('[data-file]').forEach(el=>el.onclick=()=>{const[mid,i]=el.dataset.file.split(':');const m=L.modules.find(x=>x.id===mid);m.files[+i].done=!m.files[+i].done;saveL();render();});
-  content.querySelectorAll('[data-delfile]').forEach(el=>el.onclick=()=>{const[mid,i]=el.dataset.delfile.split(':');const m=L.modules.find(x=>x.id===mid);m.files.splice(+i,1);saveL();render();});
-  content.querySelectorAll('[data-addbtn]').forEach(el=>el.onclick=()=>{const mid=el.dataset.addbtn;const inp=content.querySelector(`[data-addfile="${mid}"]`);const v=inp.value.trim();if(!v)return;const m=L.modules.find(x=>x.id===mid);m.files=m.files||[];m.files.push({name:v,done:false});saveL();render();});
+  content.querySelectorAll('.prio-seg').forEach(seg=>seg.querySelectorAll('button').forEach(b=>b.onclick=()=>{
+    setOverride(seg.dataset.k,{prio:+b.dataset.v});renderModules();}));
+  content.querySelectorAll('[data-toggle]').forEach(el=>el.onclick=()=>{
+    const key=el.dataset.toggle;const cur=(L.settings.modOverrides&&L.settings.modOverrides[key]&&L.settings.modOverrides[key].off)||false;
+    setOverride(key,{off:!cur});renderModules();});
 }
-function openLink(url){if(!url)return;try{window.open(url,'_blank');}catch(e){location.href=url;}}
 
 /* ===================== Render: Plan ===================== */
 function renderPlan(){
   loadSP();
   $('#hTitle').textContent='Planen';
   $('#hSub').textContent='Lernzeiten in freie Lücken verteilen';
-  const linkedCount=L.modules.filter(m=>m.linkKey).length;
   const planIds=Object.keys(SP.plans||{});
+  const mods=autoModules();const activeMods=mods.filter(m=>!m.off);
   let html=`<div class="card">
-    <div class="ti">↻ Automatisch planen</div>
-    <div class="sub">Legt für jede Vorlesung dieser Woche eine Nachbereitung an – schont volle Tage, zieht nahende Klausuren vor.</div>
-    <div class="mod-actions"><button class="pill accent" id="openPlan">Woche planen…</button></div>
+    <div class="ti">↻ Woche planen</div>
+    <div class="sub">Legt für jede Vorlesung dieser Woche eine Nachbereitung an – schont volle Tage, zieht nahende Klausuren vor. Du kannst danach jedes Feld frei verschieben oder absagen.</div>
+    <div class="mod-actions"><button class="pill accent" id="doPlanDirect">Diese Woche planen</button></div>
   </div>`;
   if(planIds.length===0){
-    html+=`<div class="card"><div class="ti">⚠ Kein Stundenplan gefunden</div><div class="sub">Der Lernplan liest „Mein Semester" (Stundenplan). Öffne zuerst den Stundenplan auf diesem Gerät und entsperre ihn einmal, damit die Kurse hier erscheinen.</div></div>`;
+    html+=`<div class="card"><div class="ti">⚠ Kein Stundenplan gefunden</div><div class="sub">Der Lernplan liest „Mein Semester". Öffne zuerst den Stundenplan auf diesem Gerät und entsperre ihn einmal, damit die Kurse hier erscheinen.</div></div>`;
   }else{
-    // Plan-Auswahl (welcher Plan ist Julia)
     let opts=planIds.map(id=>`<option value="${id}" ${id===SP.planId?'selected':''}>${esc(SP.plans[id].name||id)}</option>`).join('');
     html+=`<div class="card"><div class="ti">Wessen Plan?</div>
-      <div class="sub">Für diesen Plan werden die Lernzeiten erstellt.</div>
       <div class="field" style="margin-top:10px"><select id="planSel">${opts}</select></div>
-      <div class="sub">${SP.courses.length} Kurse · ${SP.exams.length} Klausuren · ${linkedCount} mit Modul verknüpft</div>
-      <div class="help" style="margin-top:8px">Verknüpfe Module mit Kursen (unter „Module"), dann wird nach jeder Vorlesung automatisch nachbereitet.</div></div>`;
+      <div class="sub">${SP.courses.length} Kurse · ${activeMods.length} Fächer aktiv · ${SP.exams.length} Klausuren</div></div>`;
   }
-  html+=`<div class="card"><div class="ti">So bleibt es machbar</div>
-    <div class="sub" style="line-height:1.6">• Max. ${L.settings.maxPerDay} Lernblöcke pro Tag (einstellbar)<br>• Volle Kurstage bekommen automatisch weniger<br>• Tippe im Board auf ein leeres Feld → „Keine Zeit", um es zu sperren<br>• Verpasste Vorlesung? Im Board bleibt die Nachbereitung – die Kurszeit wird frei</div></div>`;
+  html+=`<div class="card"><div class="ti">Flexibel bleiben</div>
+    <div class="sub" style="line-height:1.6">• Max. ${L.settings.maxPerDay} Lernblöcke/Tag (unter „Mehr")<br>• Volle Kurstage bekommen automatisch weniger<br>• Keine Zeit? Im Board aufs Feld tippen → „verschieben" oder „heute nicht"<br>• Lust auf was anderes? Feld antippen → „absagen", der Rest bleibt</div></div>`;
   content.innerHTML=html;
-  $('#openPlan').onclick=openPlanSheet;
+  $('#doPlanDirect').onclick=()=>{const r=planWeek(null);tab='board';render();toast(r.count+' Felder geplant'+(r.overflow?' · '+r.overflow+' passten nicht':''));};
   const ps=$('#planSel');if(ps)ps.onchange=()=>{L.settings.planId=ps.value;saveL();loadSP();renderPlan();toast('Plan: '+SP.planName);};
 }
 
@@ -628,47 +662,7 @@ function renderSettings(){
   $('#clearBtn').onclick=()=>{if(confirm('Alle Module, Sessions und Fortschritt löschen? Der Stundenplan bleibt.')){localStorage.removeItem(LP_KEY);location.reload();}};
 }
 
-/* ===================== Module sheet ===================== */
-function openMod(id){
-  loadSP();editModId=id;
-  const sel=$('#mLink');sel.innerHTML='<option value="">— kein Kurs (eigenständig) —</option>';
-  const DOW=['So','Mo','Di','Mi','Do','Fr','Sa']; // c.day = JS getDay
-  const seen=new Set();
-  SP.courses.forEach(c=>{if(seen.has(c._id))return;seen.add(c._id);
-    const o=document.createElement('option');o.value=c._id;
-    const when=(c.day!=null&&c.start)?' ('+DOW[Number(c.day)]+' '+c.start+')':(c.source==='portal'?' (Portal)':'');
-    o.textContent=(c.title||c.code||'Kurs')+when;sel.appendChild(o);});
-  const cl=$('#mColors');cl.innerHTML='';
-  COLORS.forEach(col=>{const s=document.createElement('div');s.className='sw';s.style.background=col;s.onclick=()=>{pick.color=col;[...cl.children].forEach(x=>x.classList.remove('on'));s.classList.add('on');};cl.appendChild(s);});
-  const setPrio=v=>{pick.prio=v;document.querySelectorAll('#mPrio button').forEach(b=>b.classList.toggle('on',+b.dataset.v===v));};
-  document.querySelectorAll('#mPrio button').forEach(b=>b.onclick=()=>setPrio(+b.dataset.v));
-  if(id){
-    const m=L.modules.find(x=>x.id===id);
-    $('#modTitle').textContent='Modul bearbeiten';
-    $('#mName').value=m.name;$('#mLink').value=m.linkKey||'';$('#mLinkUrl').value=m.linkUrl||'';
-    pick.color=m.color;pick.prio=m.prio;$('#modDelete').style.display='block';
-  }else{
-    $('#modTitle').textContent='Neues Modul';
-    $('#mName').value='';$('#mLink').value='';$('#mLinkUrl').value='';
-    pick.color=COLORS[L.modules.length%COLORS.length];pick.prio=2;$('#modDelete').style.display='none';
-  }
-  [...cl.children].forEach(s=>s.classList.toggle('on',s.style.background===colToRgb(pick.color)||s.style.background===pick.color));
-  setPrio(pick.prio);
-  showSheet('modSheet');
-}
-function colToRgb(hex){return hex;}
-function saveMod(){
-  const name=$('#mName').value.trim();if(!name){toast('Bitte Namen eingeben');return;}
-  const sv=$('#mLink').value||null;
-  const data={name,linkKey:sv,linkUrl:$('#mLinkUrl').value.trim()||null,color:pick.color,prio:pick.prio};
-  // Fachname automatisch vom Kurs übernehmen, falls Modulname leer gelassen würde (hier: nur wenn gewünscht) – Name bleibt wie eingegeben
-  if(editModId){Object.assign(L.modules.find(x=>x.id===editModId),data);}
-  else{data.id='m'+Date.now().toString(36);data.files=[];L.modules.push(data);}
-  saveL();hideSheets();render();toast(editModId?'Gespeichert':'Modul angelegt');
-}
-function delMod(){if(!editModId)return;L.modules=L.modules.filter(x=>x.id!==editModId);
-  Object.keys(L.sessions).forEach(k=>{if(L.sessions[k].modId===editModId)delete L.sessions[k];});
-  saveL();hideSheets();render();toast('Gelöscht');}
+/* Module werden automatisch abgeleitet – kein manueller Editor mehr. */
 
 /* ===================== Block sheet ===================== */
 function openBlock(){
@@ -687,25 +681,6 @@ function saveBlock(){
 }
 
 /* ===================== Plan sheet ===================== */
-function openPlanSheet(){
-  const body=$('#planBody');
-  if(L.modules.length===0){body.innerHTML='<div class="empty"><p>Lege zuerst Module an.</p></div>';showSheet('planSheet');return;}
-  let html=`<div class="help" style="margin-bottom:12px">Welche Module sollen diese Woche eingeplant werden? Verknüpfte Module werden pro Vorlesung nachbereitet.</div>`;
-  L.modules.forEach(m=>{
-    html+=`<label style="display:flex;align-items:center;gap:11px;padding:11px 0;border-bottom:.5px solid var(--line)">
-      <input type="checkbox" checked data-plan="${m.id}" style="width:20px;height:20px">
-      <span class="mod-dot" style="background:${m.color}"></span>
-      <span style="flex:1">${esc(m.name)}</span>
-      <span style="font-size:12px;color:var(--text-2)">${['','niedrig','normal','hoch'][m.prio]}</span></label>`;
-  });
-  body.innerHTML=html;showSheet('planSheet');
-}
-function doPlan(){
-  const ids=[...document.querySelectorAll('[data-plan]:checked')].map(c=>c.dataset.plan);
-  const r=planWeek(ids);
-  hideSheets();tab='board';render();
-  toast(r.count+' Felder geplant'+(r.overflow?' · '+r.overflow+' passten nicht':''));
-}
 
 /* ===================== Reward: mini 4x4 sudoku ===================== */
 function openReward(){
@@ -760,7 +735,7 @@ function checkSudoku(){
 
 /* ===================== Export / import ===================== */
 function download(obj,name){const b=new Blob([JSON.stringify(obj,null,2)],{type:'application/json'});const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=name;a.click();URL.revokeObjectURL(u);}
-function exportL(){download({modules:L.modules,sessions:L.sessions,blocks:L.blocks,done:L.done,streak:L.streak,settings:L.settings},'lernplaner-backup.json');toast('Exportiert – in OneDrive sichern');}
+function exportL(){download({sessions:L.sessions,blocks:L.blocks,done:L.done,streak:L.streak,settings:L.settings},'lernplaner-backup.json');toast('Exportiert – in OneDrive sichern');}
 function importL(file){const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(d.modules){L=Object.assign(L,d);saveL();render();toast('Importiert');}else toast('Ungültige Datei');}catch(e){toast('Fehler beim Import');}};r.readAsText(file);}
 
 /* ===================== Sheets / util ===================== */
@@ -771,10 +746,9 @@ function esc(s){return(s||'').replace(/[&<>"]/g,m=>({'&':'&amp;','<':'&lt;','>':
 
 /* ===================== Events ===================== */
 document.querySelectorAll('.tabbar button').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;render();});
-$('#modCancel').onclick=hideSheets;$('#modSave').onclick=saveMod;$('#modDelete').onclick=delMod;
 $('#blkCancel').onclick=hideSheets;$('#blkSave').onclick=saveBlock;
-$('#planCancel').onclick=hideSheets;$('#planDo').onclick=doPlan;
 $('#rewClose').onclick=hideSheets;
+$('#actClose').onclick=hideSheets;$('#actDone').onclick=actMarkDone;$('#actMove').onclick=actMoveTomorrow;$('#actCancelS').onclick=actCancel;
 $('#scrim').onclick=hideSheets;
 
 /* ===================== Passwortsperre ===================== */
