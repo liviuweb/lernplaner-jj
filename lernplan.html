@@ -251,21 +251,28 @@ function spOccursOn(c,date){
   if(ev>1&&c.from){const diff=Math.round((date-new Date(c.from+'T12:00'))/864e5);if(Math.floor(diff/7)%ev!==0)return false;}
   return true;
 }
-/* stabile ID je Kurs (fürs Verknüpfen mit Modulen) */
-function courseKey(c){return (c.code||'')+'|'+(c.title||'')+'|'+(c.day??'')+'|'+(c.start||'')+'|'+(c.group||'');}
+/* stabile ID je Kurs (echte c.id, sonst zusammengebaut) */
+function courseKey(c){return c.id||((c.code||'')+'|'+(c.title||'')+'|'+(c.day??'')+'|'+(c.start||'')+'|'+(c.group||''));}
 
 function loadSP(){
   SP={courses:[],exams:[],plans:{},planId:null,planName:''};
   let book=null,prefs=null;
+  /* Die Live-App speichert die entschlüsselten Daten als '-seed' (Klartext),
+     nicht als 'semester-v3'. Wir lesen in dieser Reihenfolge:
+     semester-v3 (falls vorhanden) → semester-v3-seed (Normalfall). */
   try{book=JSON.parse(localStorage.getItem(SEM_KEY)||'null');}catch(e){}
+  if(!book||!book.plans){try{book=JSON.parse(localStorage.getItem(SEM_KEY+'-seed')||'null');}catch(e){}}
   try{prefs=JSON.parse(localStorage.getItem(SEM_KEY+'-prefs')||'null');}catch(e){}
   if(!book||!book.plans||typeof book.plans!=='object')return;
   SP.plans=book.plans;
   const ids=Object.keys(book.plans);
   if(!ids.length)return;
-  // Plan-Auswahl: gespeicherte Wahl im Lernplaner > prefs.me (Julias eigener) > erster
+  // Plan-Auswahl: gespeicherte Wahl > prefs.me > Plan namens "Julia" > erster
   let pid=L.settings.planId;
-  if(!pid||!book.plans[pid])pid=(prefs&&prefs.me&&book.plans[prefs.me])?prefs.me:ids[0];
+  if(!pid||!book.plans[pid]){
+    if(prefs&&prefs.me&&book.plans[prefs.me])pid=prefs.me;
+    else{const jl=ids.find(id=>(book.plans[id].name||'').toLowerCase().includes('julia'));pid=jl||ids[0];}
+  }
   const plan=book.plans[pid]||{};
   SP.planId=pid; SP.planName=plan.name||'Plan';
   SP.courses=(plan.courses||[]).map(c=>Object.assign({},c,{_id:courseKey(c)}));
