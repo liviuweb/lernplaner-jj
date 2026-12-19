@@ -1,0 +1,60 @@
+LERNPLAN – verknüpft mit „Mein Semester" (Stundenplan)
+=======================================================
+
+Der Lernplan liest Julias Kurse und Klausuren direkt aus dem bestehenden
+Stundenplan („Mein Semester", semester-v3). Dafür muss er im SELBEN
+GitHub-Repo / unter derselben Adresse liegen wie der Stundenplan –
+dann teilen sich beide Apps automatisch die (entschlüsselten) Daten.
+
+PASSWORT: DeinLernplanerMeinSchatz!  (eigene Sperre des Lernplans)
+  Hinweis: steht sichtbar im Code – sperrt gegen Neugier, kein echter Schutz.
+
+------------------------------------------------------------------
+HOCHLADEN – in DAS REPO DES STUNDENPLANS (liviuweb/… stundenplan)
+------------------------------------------------------------------
+Lade diese Dateien flach ins selbe Repo wie den Stundenplan:
+  lernplan.html
+  lernplan-manifest.json
+  lernplan-sw.js
+  lern-icon-180.png
+  lern-icon-512.png
+
+WICHTIG: Nichts vom Stundenplan überschreiben! Diese Dateinamen
+beginnen alle mit „lernplan-" bzw. „lern-", kollidieren also nicht
+mit index.html / sw.js / manifest des Stundenplans.
+
+Danach erreichbar unter derselben Basis-Adresse, z.B.:
+  https://liviuweb.github.io/stundenplan-jl/lernplan.html
+(bzw. das Repo, in dem „Mein Semester" liegt)
+
+------------------------------------------------------------------
+WARUM INS SELBE REPO?
+------------------------------------------------------------------
+Nur bei gleicher Web-Adresse (Origin) sieht der Lernplan die Daten des
+Stundenplans. Liegt er woanders, findet er keine Kurse. Julia muss den
+Stundenplan auf dem Gerät einmal geöffnet + entsperrt haben, damit die
+Daten lokal vorliegen.
+
+------------------------------------------------------------------
+AUFS TABLET ALS ICON
+------------------------------------------------------------------
+Adresse in Chrome öffnen -> Menü -> „App installieren" /
+„Zum Startbildschirm hinzufügen".
+
+------------------------------------------------------------------
+SO BENUTZT JULIA DEN LERNPLAN
+------------------------------------------------------------------
+  - PLANEN -> „Wessen Plan?": Julia auswählen (falls zwei Pläne da sind).
+  - MODULE: Fächer anlegen und mit einem Kurs verknüpfen (Dropdown zeigt
+    die echten Kurse aus dem Stundenplan). Farbe, Priorität, OneDrive-
+    Ordnerlink, Dateien/Kapitel abhaken.
+  - PLANEN -> „Woche planen": für jede Vorlesung wird eine Nachbereitung
+    angelegt und in freie Lücken verteilt.
+      * Volle Kurstage bekommen automatisch weniger Lernblöcke.
+      * Nahende KLAUSUREN ziehen Lernzeit vor (<=7 Tage stark, <=21 leicht).
+  - BOARD: Sudoku-artiges Wochenraster. Feld antippen = erledigt.
+      * Leeres Feld -> „Keine Zeit" = sperren, dann neu planen.
+  - BELOHNUNG: Mini-Sudoku nach X erledigten Feldern; Streak zählt Tage.
+
+OneDrive: pro Fach einen Ordner, Freigabe-Link beim Modul eintragen.
+Backup: „Mehr -> Lernplan exportieren" -> in OneDrive sichern.

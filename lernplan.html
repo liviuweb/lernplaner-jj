@@ -225,16 +225,54 @@ header{padding:calc(var(--safe-t) + 14px) 18px 10px;background:var(--bg);border-
 <div class="toast" id="toast"></div>
 
 <script>
-/* ===================== Storage ===================== */
-const SP_KEY='stundenplan_v1';        // read courses from Stundenplan app
-const LP_KEY='lernplaner_v1';
-let L={modules:[],sessions:{},blocks:{},done:{},streak:{count:0,last:null,freezeUsedWeek:null},settings:{maxPerDay:3,sessionMin:30,skipped:{},rewardEvery:6,rewardProgress:0}};
-let SP={courses:[],settings:{semStart:null,visDays:[1,2,3,4,5]}};
+/* ===================== Storage =====================
+Liest den ECHTEN Stundenplan ("Mein Semester"), Key 'semester-v3'.
+book = {plans:{planId:{name,courses:[],exams:[],...}}, wir:{dates:[]}}
+Da der Lernplaner im SELBEN Repo (gleiche Origin) läuft, teilt er sich den
+localStorage mit dem Stundenplan – nach dem Entsperren liegen die Daten
+bereits entschlüsselt dort. Kein Supabase/Krypto nötig.
+===================================================== */
+const SEM_KEY='semester-v3';          // echter Stundenplan-Key
+const LP_KEY='lernplaner_v2';         // eigener Lernplaner-Speicher
+let L={modules:[],sessions:{},blocks:{},done:{},streak:{count:0,last:null,freezeUsedWeek:null},
+       settings:{maxPerDay:3,sessionMin:30,skipped:{},rewardEvery:6,rewardProgress:0,planId:null}};
+let SP={courses:[],exams:[],plans:{},planId:null,planName:''};
 
-function loadSP(){try{const r=localStorage.getItem(SP_KEY);if(r)SP=JSON.parse(r);}catch(e){}
-  if(!SP.settings)SP.settings={visDays:[1,2,3,4,5],semStart:null};}
+/* Kurs an Tag? – 1:1 Logik aus dem echten Stundenplan (getDay, So=0) */
+function spOccursOn(c,date){
+  if(c.hidden)return false;
+  if(c.source==='portal')return !!(c.dates&&c.dates[iso(date)]&&!c.dates[iso(date)].cancel);
+  const ev=(c.every===0||c.every==='0')?0:(Number(c.every)||1);
+  const wd=date.getDay(), s=iso(date);
+  if(ev===0){if(!c.from||!c.until)return false;if(c.from!==c.until&&(wd<1||wd>5))return false;}
+  else if(wd!==Number(c.day))return false;
+  if(c.from&&s<c.from)return false;
+  if(c.until&&s>c.until)return false;
+  if(ev>1&&c.from){const diff=Math.round((date-new Date(c.from+'T12:00'))/864e5);if(Math.floor(diff/7)%ev!==0)return false;}
+  return true;
+}
+/* stabile ID je Kurs (fürs Verknüpfen mit Modulen) */
+function courseKey(c){return (c.code||'')+'|'+(c.title||'')+'|'+(c.day??'')+'|'+(c.start||'')+'|'+(c.group||'');}
+
+function loadSP(){
+  SP={courses:[],exams:[],plans:{},planId:null,planName:''};
+  let book=null,prefs=null;
+  try{book=JSON.parse(localStorage.getItem(SEM_KEY)||'null');}catch(e){}
+  try{prefs=JSON.parse(localStorage.getItem(SEM_KEY+'-prefs')||'null');}catch(e){}
+  if(!book||!book.plans||typeof book.plans!=='object')return;
+  SP.plans=book.plans;
+  const ids=Object.keys(book.plans);
+  if(!ids.length)return;
+  // Plan-Auswahl: gespeicherte Wahl im Lernplaner > prefs.me (Julias eigener) > erster
+  let pid=L.settings.planId;
+  if(!pid||!book.plans[pid])pid=(prefs&&prefs.me&&book.plans[prefs.me])?prefs.me:ids[0];
+  const plan=book.plans[pid]||{};
+  SP.planId=pid; SP.planName=plan.name||'Plan';
+  SP.courses=(plan.courses||[]).map(c=>Object.assign({},c,{_id:courseKey(c)}));
+  SP.exams=plan.exams||[];
+}
 function loadL(){try{const r=localStorage.getItem(LP_KEY);if(r)L=Object.assign(L,JSON.parse(r));}catch(e){}
-  L.settings=Object.assign({maxPerDay:3,sessionMin:30,skipped:{},rewardEvery:6,rewardProgress:0},L.settings||{});}
+  L.settings=Object.assign({maxPerDay:3,sessionMin:30,skipped:{},rewardEvery:6,rewardProgress:0,planId:null},L.settings||{});}
 function saveL(){localStorage.setItem(LP_KEY,JSON.stringify(L));}
 
 /* ===================== Date utils ===================== */
@@ -248,24 +286,34 @@ function fmtDM(d){return d.getDate()+'. '+MON[d.getMonth()];}
 function weeksBetween(a,b){return Math.round((mondayOf(b)-mondayOf(a))/(7*864e5));}
 function sameDay(a,b){return iso(a)===iso(b);}
 
-/* course occurs on date? (mirror of Stundenplan logic) */
-function occursOn(c,date){
-  if((date.getDay()+6)%7!==c.dayIdx)return false;
-  const freq=Number(c.freq);
-  if(freq===0)return c.anchor&&sameDay(new Date(c.anchor+'T12:00'),date);
-  if(!c.anchor)return true;
-  const am=mondayOf(new Date(c.anchor+'T12:00')),dm=mondayOf(date);
-  if(dm<am)return false;
-  return weeksBetween(am,dm)%freq===0;
-}
-function coursesOn(date){return SP.courses.filter(c=>occursOn(c,date)).sort((a,b)=>a.start.localeCompare(b.start));}
-/* minutes of real course load on a day (skipped lectures still count as "was scheduled"? no: skipped frees the time) */
+/* Kurse an einem Tag (nur zeitgebundene mit start) */
+function coursesOn(date){return SP.courses.filter(c=>spOccursOn(c,date)&&c.start).sort((a,b)=>(a.start||'').localeCompare(b.start||''));}
 function courseLoadMin(date){
   let m=0;coursesOn(date).forEach(c=>{if(isSkipped(c,date))return;m+=diffMin(c.start,c.end);});return m;
 }
-function diffMin(a,b){const[h1,m1]=a.split(':').map(Number),[h2,m2]=b.split(':').map(Number);return(h2*60+m2)-(h1*60+m1);}
-function skipKey(c,date){return c.id+'@'+iso(date);}
+function diffMin(a,b){if(!a||!b)return 0;const[h1,m1]=a.split(':').map(Number),[h2,m2]=b.split(':').map(Number);return(h2*60+m2)-(h1*60+m1);}
+function skipKey(c,date){return c._id+'@'+iso(date);}
 function isSkipped(c,date){return !!L.settings.skipped[skipKey(c,date)];}
+
+/* ---- Klausuren: Tage bis zur nächsten Klausur eines Fachs (für Priorität) ---- */
+function examsForModule(mod){
+  // match exam to module by linked course title/subject
+  if(!mod)return [];
+  const linked=mod.linkKey?SP.courses.find(c=>c._id===mod.linkKey):null;
+  const names=[mod.name, linked&&linked.title, linked&&linked.subject].filter(Boolean).map(s=>s.toLowerCase());
+  return (SP.exams||[]).filter(x=>{
+    const t=((x.title||'')+' '+(x.subject||'')+' '+((x.courses||[]).join(' '))).toLowerCase();
+    return names.some(n=>n&&(t.includes(n)||n.includes((x.title||'').toLowerCase())));
+  });
+}
+function daysToNextExam(mod,fromDate){
+  const today=iso(fromDate||new Date());
+  let best=null;
+  examsForModule(mod).forEach(x=>{if(x.date&&x.date>=today){const d=Math.round((new Date(x.date+'T12:00')-new Date(today+'T12:00'))/864e5);if(best===null||d<best)best=d;}});
+  return best; // null = keine anstehende Klausur
+}
+/* Klausur-Prioritätsbonus: <=7 Tage +2, <=21 +1, sonst 0 */
+function examBonus(mod,fromDate){const d=daysToNextExam(mod,fromDate);if(d===null)return 0;if(d<=7)return 2;if(d<=21)return 1;return 0;}
 
 /* ===================== View state ===================== */
 let tab='board';
@@ -286,7 +334,8 @@ Creates study sessions for the visible week. Core rules:
  - Manual placement (moving a session) is respected and not overwritten.
 =============================================================== */
 function weekDates(){
-  const vis=SP.settings.visDays&&SP.settings.visDays.length?SP.settings.visDays:[1,2,3,4,5,6,7];
+  // sichtbare Lerntage: Mo–Sa (1..6). cursorWeek ist Montag.
+  const vis=(L.settings.visDays&&L.settings.visDays.length)?L.settings.visDays:[1,2,3,4,5,6];
   return vis.slice().sort((a,b)=>a-b).map(d=>addDays(cursorWeek,d-1));
 }
 function dayCapacity(date){
@@ -306,18 +355,19 @@ function planWeek(selectedModIds){
   let tasks=[];
   dates.forEach(date=>{
     coursesOn(date).forEach(c=>{
-      const mod=L.modules.find(m=>m.linkId===c.id);
+      const mod=L.modules.find(m=>m.linkKey===c._id);
       if(!mod)return;
       if(selectedModIds&&!selectedModIds.includes(mod.id))return;
-      tasks.push({modId:mod.id,title:mod.name,color:mod.color,prio:mod.prio+(isSkipped(c,date)?1:0),
-        lectureDate:iso(date),skipped:isSkipped(c,date),courseId:c.id});
+      tasks.push({modId:mod.id,title:mod.name,color:mod.color,
+        prio:mod.prio+(isSkipped(c,date)?1:0)+examBonus(mod,date),
+        lectureDate:iso(date),skipped:isSkipped(c,date),courseId:c._id});
     });
   });
-  // also standalone modules (no link) selected -> prio-based generic sessions, 1 per week per prio level
-  L.modules.filter(m=>!m.linkId).forEach(m=>{
+  // eigenständige Module (ohne Kurs) -> Sessions nach Priorität (+Klausur-Bonus)
+  L.modules.filter(m=>!m.linkKey).forEach(m=>{
     if(selectedModIds&&!selectedModIds.includes(m.id))return;
-    const n=m.prio; // low=1,norm=2,high=3 sessions
-    for(let k=0;k<n;k++)tasks.push({modId:m.id,title:m.name,color:m.color,prio:m.prio,lectureDate:null,skipped:false,courseId:null});
+    const n=Math.min(5,m.prio+examBonus(m));
+    for(let k=0;k<n;k++)tasks.push({modId:m.id,title:m.name,color:m.color,prio:m.prio+examBonus(m),lectureDate:null,skipped:false,courseId:null});
   });
   // sort: higher prio first, skipped first, earlier lecture first
   tasks.sort((a,b)=>(b.prio-a.prio)||(b.skipped-a.skipped)||((a.lectureDate||'z').localeCompare(b.lectureDate||'z')));
@@ -474,12 +524,14 @@ function renderModules(){
   }
   let html='';
   L.modules.forEach(m=>{
-    const linked=m.linkId?SP.courses.find(c=>c.id===m.linkId):null;
+    const linked=m.linkKey?SP.courses.find(c=>c._id===m.linkKey):null;
     const prioTxt=['','Niedrig','Normal','Hoch'][m.prio];
     const files=m.files||[];const fdone=files.filter(f=>f.done).length;
+    const dExam=daysToNextExam(m);
+    const examTxt=dExam!==null?` · 📝 Klausur in ${dExam} Tg.`:'';
     html+=`<div class="card">
       <div class="ti"><span class="mod-dot" style="background:${m.color}"></span>${esc(m.name)}</div>
-      <div class="sub">${linked?'↔ '+esc(linked.title):'eigenständig'} · Priorität ${prioTxt}${files.length?' · '+fdone+'/'+files.length+' Dateien':''}</div>
+      <div class="sub">${linked?'↔ '+esc(linked.title):'eigenständig'} · Priorität ${prioTxt}${files.length?' · '+fdone+'/'+files.length+' Dateien':''}${examTxt}</div>
       <div class="files" ${files.length?'':'style="display:none"'} id="files-${m.id}">
         ${files.map((f,i)=>`<div class="file-row ${f.done?'on':''}"><div class="fc ${f.done?'on':''}" data-file="${m.id}:${i}">✓</div><span class="fname">${esc(f.name)}</span><span class="fdel" data-delfile="${m.id}:${i}">×</span></div>`).join('')}
       </div>
@@ -506,22 +558,29 @@ function renderPlan(){
   loadSP();
   $('#hTitle').textContent='Planen';
   $('#hSub').textContent='Lernzeiten in freie Lücken verteilen';
-  const linkedCount=L.modules.filter(m=>m.linkId).length;
+  const linkedCount=L.modules.filter(m=>m.linkKey).length;
+  const planIds=Object.keys(SP.plans||{});
   let html=`<div class="card">
     <div class="ti">↻ Automatisch planen</div>
-    <div class="sub">Legt für jede Vorlesung dieser Woche eine Nachbereitung an – schont volle Tage, respektiert blockierte Zeiten.</div>
+    <div class="sub">Legt für jede Vorlesung dieser Woche eine Nachbereitung an – schont volle Tage, zieht nahende Klausuren vor.</div>
     <div class="mod-actions"><button class="pill accent" id="openPlan">Woche planen…</button></div>
   </div>`;
-  if(SP.courses.length===0){
-    html+=`<div class="card"><div class="ti">⚠ Kein Stundenplan gefunden</div><div class="sub">Dieser Planer liest die Kurse aus der Stundenplan-App auf diesem Gerät. Importiere unter „Mehr → Stundenplan laden" das Backup aus OneDrive, oder installiere beide Apps auf dem Tablet.</div></div>`;
+  if(planIds.length===0){
+    html+=`<div class="card"><div class="ti">⚠ Kein Stundenplan gefunden</div><div class="sub">Der Lernplan liest „Mein Semester" (Stundenplan). Öffne zuerst den Stundenplan auf diesem Gerät und entsperre ihn einmal, damit die Kurse hier erscheinen.</div></div>`;
   }else{
-    html+=`<div class="card"><div class="ti">Dein Stundenplan</div><div class="sub">${SP.courses.length} Kurse erkannt · ${linkedCount} mit Modul verknüpft</div>
-      <div class="help" style="margin-top:8px">Verknüpfe Module mit Kursen (unter „Module"), damit die Nachbereitung automatisch geplant wird.</div></div>`;
+    // Plan-Auswahl (welcher Plan ist Julia)
+    let opts=planIds.map(id=>`<option value="${id}" ${id===SP.planId?'selected':''}>${esc(SP.plans[id].name||id)}</option>`).join('');
+    html+=`<div class="card"><div class="ti">Wessen Plan?</div>
+      <div class="sub">Für diesen Plan werden die Lernzeiten erstellt.</div>
+      <div class="field" style="margin-top:10px"><select id="planSel">${opts}</select></div>
+      <div class="sub">${SP.courses.length} Kurse · ${SP.exams.length} Klausuren · ${linkedCount} mit Modul verknüpft</div>
+      <div class="help" style="margin-top:8px">Verknüpfe Module mit Kursen (unter „Module"), dann wird nach jeder Vorlesung automatisch nachbereitet.</div></div>`;
   }
   html+=`<div class="card"><div class="ti">So bleibt es machbar</div>
     <div class="sub" style="line-height:1.6">• Max. ${L.settings.maxPerDay} Lernblöcke pro Tag (einstellbar)<br>• Volle Kurstage bekommen automatisch weniger<br>• Tippe im Board auf ein leeres Feld → „Keine Zeit", um es zu sperren<br>• Verpasste Vorlesung? Im Board bleibt die Nachbereitung – die Kurszeit wird frei</div></div>`;
   content.innerHTML=html;
   $('#openPlan').onclick=openPlanSheet;
+  const ps=$('#planSel');if(ps)ps.onchange=()=>{L.settings.planId=ps.value;saveL();loadSP();renderPlan();toast('Plan: '+SP.planName);};
 }
 
 /* ===================== Render: Settings ===================== */
@@ -545,9 +604,8 @@ function renderSettings(){
     <input type="file" id="impLFile" accept=".json" style="display:none">
   </div>`;
   html+=`<div class="card"><div class="ti">Stundenplan</div>
-    <div class="sub">${SP.courses.length} Kurse geladen</div>
-    <div class="menu-item" id="impSPBtn"><span class="mi">↻</span><div>Stundenplan laden<small>stundenplan-backup.json aus OneDrive</small></div></div>
-    <input type="file" id="impSPFile" accept=".json" style="display:none">
+    <div class="sub">${SP.planName?('Plan „'+esc(SP.planName)+'" · '):''}${SP.courses.length} Kurse · ${SP.exams.length} Klausuren</div>
+    <div class="help" style="margin-top:6px">Kommt automatisch aus „Mein Semester" (gleiches Gerät). Den Plan wählst du unter „Planen".</div>
     <div class="menu-item" id="rewNow"><span class="mi">🎲</span><div>Sudoku jetzt spielen<small>als Pause zwischendurch</small></div></div>
   </div>`;
   html+=`<div class="card"><div class="ti" style="color:#e24b4a">Zurücksetzen</div>
@@ -559,8 +617,6 @@ function renderSettings(){
   $('#expBtn').onclick=exportL;
   $('#impLBtn').onclick=()=>$('#impLFile').click();
   $('#impLFile').onchange=e=>{if(e.target.files[0])importL(e.target.files[0]);};
-  $('#impSPBtn').onclick=()=>$('#impSPFile').click();
-  $('#impSPFile').onchange=e=>{if(e.target.files[0])importSP(e.target.files[0]);};
   $('#rewNow').onclick=openReward;
   $('#clearBtn').onclick=()=>{if(confirm('Alle Module, Sessions und Fortschritt löschen? Der Stundenplan bleibt.')){localStorage.removeItem(LP_KEY);location.reload();}};
 }
@@ -569,7 +625,12 @@ function renderSettings(){
 function openMod(id){
   loadSP();editModId=id;
   const sel=$('#mLink');sel.innerHTML='<option value="">— kein Kurs (eigenständig) —</option>';
-  SP.courses.forEach(c=>{const o=document.createElement('option');o.value=c.id;o.textContent=c.title+' ('+DAYS_SH[c.dayIdx]+' '+c.start+')';sel.appendChild(o);});
+  const DOW=['So','Mo','Di','Mi','Do','Fr','Sa']; // c.day = JS getDay
+  const seen=new Set();
+  SP.courses.forEach(c=>{if(seen.has(c._id))return;seen.add(c._id);
+    const o=document.createElement('option');o.value=c._id;
+    const when=(c.day!=null&&c.start)?' ('+DOW[Number(c.day)]+' '+c.start+')':(c.source==='portal'?' (Portal)':'');
+    o.textContent=(c.title||c.code||'Kurs')+when;sel.appendChild(o);});
   const cl=$('#mColors');cl.innerHTML='';
   COLORS.forEach(col=>{const s=document.createElement('div');s.className='sw';s.style.background=col;s.onclick=()=>{pick.color=col;[...cl.children].forEach(x=>x.classList.remove('on'));s.classList.add('on');};cl.appendChild(s);});
   const setPrio=v=>{pick.prio=v;document.querySelectorAll('#mPrio button').forEach(b=>b.classList.toggle('on',+b.dataset.v===v));};
@@ -577,7 +638,7 @@ function openMod(id){
   if(id){
     const m=L.modules.find(x=>x.id===id);
     $('#modTitle').textContent='Modul bearbeiten';
-    $('#mName').value=m.name;$('#mLink').value=m.linkId||'';$('#mLinkUrl').value=m.linkUrl||'';
+    $('#mName').value=m.name;$('#mLink').value=m.linkKey||'';$('#mLinkUrl').value=m.linkUrl||'';
     pick.color=m.color;pick.prio=m.prio;$('#modDelete').style.display='block';
   }else{
     $('#modTitle').textContent='Neues Modul';
@@ -591,7 +652,9 @@ function openMod(id){
 function colToRgb(hex){return hex;}
 function saveMod(){
   const name=$('#mName').value.trim();if(!name){toast('Bitte Namen eingeben');return;}
-  const data={name,linkId:$('#mLink').value||null,linkUrl:$('#mLinkUrl').value.trim()||null,color:pick.color,prio:pick.prio};
+  const sv=$('#mLink').value||null;
+  const data={name,linkKey:sv,linkUrl:$('#mLinkUrl').value.trim()||null,color:pick.color,prio:pick.prio};
+  // Fachname automatisch vom Kurs übernehmen, falls Modulname leer gelassen würde (hier: nur wenn gewünscht) – Name bleibt wie eingegeben
   if(editModId){Object.assign(L.modules.find(x=>x.id===editModId),data);}
   else{data.id='m'+Date.now().toString(36);data.files=[];L.modules.push(data);}
   saveL();hideSheets();render();toast(editModId?'Gespeichert':'Modul angelegt');
@@ -692,7 +755,6 @@ function checkSudoku(){
 function download(obj,name){const b=new Blob([JSON.stringify(obj,null,2)],{type:'application/json'});const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=name;a.click();URL.revokeObjectURL(u);}
 function exportL(){download({modules:L.modules,sessions:L.sessions,blocks:L.blocks,done:L.done,streak:L.streak,settings:L.settings},'lernplaner-backup.json');toast('Exportiert – in OneDrive sichern');}
 function importL(file){const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(d.modules){L=Object.assign(L,d);saveL();render();toast('Importiert');}else toast('Ungültige Datei');}catch(e){toast('Fehler beim Import');}};r.readAsText(file);}
-function importSP(file){const r=new FileReader();r.onload=()=>{try{const d=JSON.parse(r.result);if(d.courses){localStorage.setItem(SP_KEY,JSON.stringify(d));loadSP();render();toast(d.courses.length+' Kurse geladen');}else toast('Keine Kurse in Datei');}catch(e){toast('Fehler beim Laden');}};r.readAsText(file);}
 
 /* ===================== Sheets / util ===================== */
 function showSheet(id){$('#scrim').classList.add('show');$('#'+id).classList.add('show');}
