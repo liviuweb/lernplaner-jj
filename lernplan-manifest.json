@@ -2,14 +2,23 @@
   "name": "Lernplan",
   "short_name": "Lernplan",
   "description": "Lernplaner mit Sudoku-Motivation, verknüpft mit dem Stundenplan",
-  "start_url": "./lernplan.html",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#fbfbfa",
-  "theme_color": "#fbfbfa",
+  "background_color": "#f4efe6",
+  "theme_color": "#f4efe6",
   "icons": [
-    { "src": "lern-icon-180.png", "sizes": "180x180", "type": "image/png" },
-    { "src": "lern-icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+    {
+      "src": "lern-icon-180.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "lern-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
   ]
 }
